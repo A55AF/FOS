@@ -171,7 +171,7 @@ void fault_handler(struct Trapframe *tf)
 			//(e.g. pointing to unmarked user heap page, kernel or wrong access rights),
 			//your code is here
 #define aand &&
-#define andwise &			
+#define andwise &
 			uint32* table = NULL;
 			get_page_table(faulted_env->env_page_directory, fault_va, &table);
 			int perms;
@@ -191,9 +191,9 @@ void fault_handler(struct Trapframe *tf)
 				cprintf("Page is not marked as a user heap page sorry") ;
 				env_exit() ;
 			}
-			
+
 			if(!(perms andwise PERM_WRITEABLE) aand (perms andwise PERM_PRESENT)){
-				
+
 				cprintf("Page is not writable sorry") ;
 				env_exit() ;
 			}
@@ -297,12 +297,12 @@ void page_fault_handler(struct Env * faulted_env, uint32 fault_va)
 		if(isPageReplacmentAlgorithmFIFO())
 		{
 #define aand &&
-#define oor ||			
+#define oor ||
 			//TODO: [PROJECT'26.GM#3] FAULT HANDLER I - [12] Placement
 			//Your code is here
 			//Comment the following line
 			// panic("page_fault_handler().FIFO PLACEMENT is not implemented yet...!!");
-			
+
 			int frame_suc = alloc_page(faulted_env->env_page_directory, fault_va, PERM_USER|PERM_WRITEABLE|PERM_PRESENT, 0);
 			if(frame_suc == E_NO_MEM)
 			{
@@ -312,7 +312,7 @@ void page_fault_handler(struct Env * faulted_env, uint32 fault_va)
 		//	allocate_frame(&ptr_frame);
 		//	map_frame(faulted_env->env_page_directory, ptr_frame, fault_va, PERM_PRESENT | PERM_USER | PERM_WRITEABLE);
 
-			int tmp = pf_read_env_page(faulted_env, fault_va);
+			int tmp = pf_read_env_page(faulted_env, (void *)fault_va);
 			if(tmp == E_PAGE_NOT_EXIST_IN_PF)
 			{
 				// if page not a stack or a heap page, exit the env
@@ -326,6 +326,7 @@ void page_fault_handler(struct Env * faulted_env, uint32 fault_va)
 				}
 			}
 			struct WorkingSetElement* wsee = env_page_ws_list_create_element(faulted_env, fault_va);
+			// do we need to mark the present bit of the page as 1? I think it should be done in the alloc_page function
 			LIST_INSERT_TAIL(&(faulted_env->page_WS_active_list), wsee);
 			// make last element points to tail if tests failed
 		}
@@ -334,7 +335,60 @@ void page_fault_handler(struct Env * faulted_env, uint32 fault_va)
 			//TODO: [PROJECT'26.IM#1] FAULT HANDLER II - [2] LRU Placement
 			//Your code is here
 			//Comment the following line
-			panic("page_fault_handler().LRU PLACEMENT is not implemented yet...!!");
+			//panic("page_fault_handler().LRU PLACEMENT is not implemented yet...!!");
+
+			// how to know that the faulted page is in the second list?
+			// we loop through the second list and check if the faulted page is in it?
+			// we should reconsider the 3 free bits to use it
+			int frame_suc = alloc_page(faulted_env->env_page_directory, fault_va, PERM_USER|PERM_WRITEABLE|PERM_PRESENT, 0);
+			if(frame_suc == E_NO_MEM)
+			{
+				panic("No free frames to allocate for the faulted page sorry\n") ;
+			}
+
+		//	allocate_frame(&ptr_frame);
+		//	map_frame(faulted_env->env_page_directory, ptr_frame, fault_va, PERM_PRESENT | PERM_USER | PERM_WRITEABLE);
+
+			int tmp = pf_read_env_page(faulted_env, (void *)fault_va);
+			if(tmp == E_PAGE_NOT_EXIST_IN_PF)
+			{
+
+				if(!(fault_va >= USTACKBOTTOM aand fault_va < USTACKTOP)  oor !(fault_va >= USER_HEAP_START aand fault_va < USER_HEAP_MAX))
+				{
+					cprintf("Page is not a stack or a heap page sorry");
+					unmap_frame(faulted_env->env_page_directory, fault_va);
+					env_exit();
+				}
+			}
+
+			bool found = 0;
+			struct WorkingSetElement* wsee = env_page_ws_list_create_element(faulted_env, fault_va);
+			victimWSElement = &(*(faulted_env->page_last_WS_element));
+
+			if(victimWSElement != NULL){
+				// if the active list if full, we need to remove the last element from the active list and add it to the second list
+				// i saw that there's activeWSSize above, dunno if we r allowed to use it nor why didn't he mention it?
+				pt_set_page_permissions(faulted_env->env_page_directory, victimWSElement->virtual_address, 0, PERM_PRESENT);
+			    LIST_INSERT_TAIL(&(faulted_env->page_WS_second_list), victimWSElement);
+			}
+			else{
+				for(struct WorkingSetElement* elm = LIST_FIRST(&(faulted_env->page_WS_second_list)); elm != NULL; elm = LIST_NEXT(elm)){
+					if (elm->virtual_address == fault_va){
+						found = 1;
+						break;
+					}
+				}
+				if(found){
+					// swap the element from the second list to the active list
+					LIST_REMOVE(&(faulted_env->page_WS_second_list), wsee);
+					LIST_REMOVE(&(faulted_env->page_WS_active_list), victimWSElement);
+					LIST_INSERT_TAIL(&(faulted_env->page_WS_second_list), victimWSElement);
+					// do we have to mark the present bit as 1?
+					pt_set_page_permissions(faulted_env->env_page_directory, wsee->virtual_address, PERM_PRESENT, 0);
+					LIST_INSERT_TAIL(&(faulted_env->page_WS_active_list), wsee);
+				}
+
+			}
 		}
 	}
 	else
@@ -344,14 +398,97 @@ void page_fault_handler(struct Env * faulted_env, uint32 fault_va)
 			//TODO: [PROJECT'26.IM#1] FAULT HANDLER II - [1] FIFO Replacement
 			//Your code is here
 			//Comment the following line
-			panic("page_fault_handler().FIFO REPLACEMENT is not implemented yet...!!");
+			//panic("page_fault_handler().FIFO REPLACEMENT is not implemented yet...!!");
+			int frame_suc = alloc_page(faulted_env->env_page_directory, fault_va, PERM_USER|PERM_WRITEABLE|PERM_PRESENT, 0);
+			if(frame_suc == E_NO_MEM)
+			{
+				panic("No free frames to allocate for the faulted page sorry\n") ;
+			}
+
+		//	allocate_frame(&ptr_frame);
+		//	map_frame(faulted_env->env_page_directory, ptr_frame, fault_va, PERM_PRESENT | PERM_USER | PERM_WRITEABLE);
+
+			int tmp = pf_read_env_page(faulted_env, (void *)fault_va);
+			if(tmp == E_PAGE_NOT_EXIST_IN_PF)
+			{
+
+				if(!(fault_va >= USTACKBOTTOM aand fault_va < USTACKTOP)  oor !(fault_va >= USER_HEAP_START aand fault_va < USER_HEAP_MAX))
+				{
+					cprintf("Page is not a stack or a heap page sorry");
+					unmap_frame(faulted_env->env_page_directory, fault_va);
+					env_exit();
+				}
+			}
+			struct WorkingSetElement* wsee = env_page_ws_list_create_element(faulted_env, fault_va);
+			victimWSElement = &(*(faulted_env->page_last_WS_element));
+			LIST_REMOVE(&(faulted_env->page_WS_active_list), victimWSElement);
+			uint32 perms = pt_get_page_permissions(faulted_env->env_page_directory, victimWSElement->virtual_address);
+			if(perms & PERM_MODIFIED)
+			{
+				uint32* ptr_page_table = NULL;
+				get_page_table(faulted_env->env_page_directory, victimWSElement->virtual_address, &ptr_page_table);
+				struct FrameInfo* victim_frame_info = get_frame_info(faulted_env->env_page_directory, victimWSElement->virtual_address, &ptr_page_table);
+				int tmp = pf_update_env_page(faulted_env, victimWSElement->virtual_address, victim_frame_info);
+				if(tmp == E_PAGE_NOT_EXIST_IN_PF)
+				{
+					panic("Page doesn't exist in the page file sorry") ;
+				}
+
+			}
+	//		pt_set_page_permissions(faulted_env->env_page_directory, victimWSElement->virtual_address, 0, PERM_PRESENT);
+	//		LIST_INSERT_TAIL(&(faulted_env->page_WS_second_list), victimWSElement);
+			LIST_INSERT_TAIL(&(faulted_env->page_WS_active_list), wsee);
+
+
 		}
 		else if (isPageReplacmentAlgorithmLRU(PG_REP_LRU_LISTS_APPROX))
 		{
 			//TODO: [PROJECT'26.IM#1] FAULT HANDLER II - [3] LRU Replacement
 			//Your code is here
 			//Comment the following line
-			panic("page_fault_handler().LRU REPLACEMENT is not implemented yet...!!");
+		//	panic("page_fault_handler().LRU REPLACEMENT is not implemented yet...!!");
+			int frame_suc = alloc_page(faulted_env->env_page_directory, fault_va, PERM_USER|PERM_WRITEABLE|PERM_PRESENT, 0);
+			if(frame_suc == E_NO_MEM)
+			{
+				panic("No free frames to allocate for the faulted page sorry\n") ;
+			}
+
+		//	allocate_frame(&ptr_frame);
+		//	map_frame(faulted_env->env_page_directory, ptr_frame, fault_va, PERM_PRESENT | PERM_USER | PERM_WRITEABLE);
+
+			int tmp = pf_read_env_page(faulted_env, (void *)fault_va);
+			if(tmp == E_PAGE_NOT_EXIST_IN_PF)
+			{
+
+				if(!(fault_va >= USTACKBOTTOM aand fault_va < USTACKTOP)  oor !(fault_va >= USER_HEAP_START aand fault_va < USER_HEAP_MAX))
+				{
+					cprintf("Page is not a stack or a heap page sorry");
+					unmap_frame(faulted_env->env_page_directory, fault_va);
+					env_exit();
+				}
+			}
+			struct WorkingSetElement* wsee = env_page_ws_list_create_element(faulted_env, fault_va);
+			victimWSElement = LIST_FIRST(&(faulted_env->page_WS_second_list));
+			LIST_REMOVE(&(faulted_env->page_WS_second_list), victimWSElement);
+			uint32 perms = pt_get_page_permissions(faulted_env->env_page_directory, victimWSElement->virtual_address);
+			if(perms & PERM_MODIFIED)
+			{
+				uint32* ptr_page_table = NULL;
+				get_page_table(faulted_env->env_page_directory, victimWSElement->virtual_address, &ptr_page_table);
+				struct FrameInfo* victim_frame_info = get_frame_info(faulted_env->env_page_directory, victimWSElement->virtual_address, &ptr_page_table);
+				int tmp = pf_update_env_page(faulted_env, victimWSElement->virtual_address, victim_frame_info);
+				if(tmp == E_PAGE_NOT_EXIST_IN_PF)
+				{
+					panic("Page doesn't exist in the page file sorry") ;
+				}
+
+			}
+			// is this allowed?
+			struct WorkingSetElement *victimActiveWSElement = LIST_FIRST(&(faulted_env->page_WS_active_list));
+			LIST_REMOVE(&(faulted_env->page_WS_active_list), victimActiveWSElement);
+			pt_set_page_permissions(faulted_env->env_page_directory, victimActiveWSElement->virtual_address, 0, PERM_PRESENT);
+			LIST_INSERT_TAIL(&(faulted_env->page_WS_active_list), wsee);
+			LIST_INSERT_TAIL(&(faulted_env->page_WS_second_list), victimActiveWSElement);
 		}
 	}
 
