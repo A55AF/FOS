@@ -291,22 +291,22 @@ void kfree(void* virtual_address)
 
 unsigned int kheap_physical_address(unsigned int virtual_address)
 {
-	//TODO: [PROJECT'26.GM#2] KERNEL HEAP - [8] kheap_physical_address
-	//Your code is here
-	//Comment the following line
-	panic("kheap_physical_address() is not implemented yet...!!");
-
-	/*EFFICIENT IMPLEMENTATION ~O(1) IS REQUIRED */
+	if(virtual_address < KERNEL_HEAP_START || virtual_address >= KERNEL_HEAP_MAX) return 0;
+	uint32 *pg_table = NULL;
+	struct FrameInfo *frame_info = get_frame_info(ptr_page_directory, virtual_address, &pg_table);
+	if(frame_info == NULL) return 0;
+	uint32 offs = virtual_address & 0x00000FFF;
+ 	return to_physical_address(frame_info) + offs;
 }
 
 unsigned int kheap_virtual_address(unsigned int physical_address)
 {
-	//TODO: [PROJECT'26.GM#2] KERNEL HEAP - [9] kheap_virtual_address
-	//Your code is here
-	//Comment the following line
-	panic("kheap_virtual_address() is not implemented yet...!!");
-
-	/*EFFICIENT IMPLEMENTATION ~O(1) IS REQUIRED */
+	struct FrameInfo *frame_info = to_frame_info(physical_address);
+	if(frame_info == NULL) return 0;
+	uint32 va_start = frame_info->virtualAddress;
+	if(va_start < KERNEL_HEAP_START || va_start >= KERNEL_HEAP_MAX) return 0;
+	uint32 offs = physical_address & 0x00000FFF;
+	return va_start + offs;
 }
 
 //=================================================================================//
