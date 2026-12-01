@@ -308,26 +308,38 @@ void page_fault_handler(struct Env * faulted_env, uint32 fault_va)
 			{
 				panic("No free frames to allocate for the faulted page sorry\n") ;
 			}
-
-		//	allocate_frame(&ptr_frame);
-		//	map_frame(faulted_env->env_page_directory, ptr_frame, fault_va, PERM_PRESENT | PERM_USER | PERM_WRITEABLE);
-
+		//	struct FrameInfo *ptr_frame_info;
+		//	allocate_frame(&ptr_frame_info);
+		//	map_frame(faulted_env->env_page_directory, ptr_frame_info, fault_va,PERM_PRESENT | PERM_USER | PERM_WRITEABLE);
 			int tmp = pf_read_env_page(faulted_env, (void *)fault_va);
 			if(tmp == E_PAGE_NOT_EXIST_IN_PF)
 			{
 				// if page not a stack or a heap page, exit the env
 
-				if(!(fault_va >= USTACKBOTTOM aand fault_va < USTACKTOP)  oor !(fault_va >= USER_HEAP_START aand fault_va < USER_HEAP_MAX))
+				if (!((fault_va >= USER_HEAP_START aand fault_va < USER_HEAP_MAX)
+						oor (fault_va >= USTACKBOTTOM aand fault_va < USTACKTOP)))
 				{
-					cprintf("Page is not a stack or a heap page sorry") ;
-					// unmap the frame and exit the env
-					unmap_frame(faulted_env->env_page_directory, fault_va);
-					env_exit() ;
+				    cprintf("Page is not a stack or a heap page sorry");
+
+				    unmap_frame(faulted_env->env_page_directory, fault_va);
+				    env_exit();
 				}
 			}
 			struct WorkingSetElement* wsee = env_page_ws_list_create_element(faulted_env, fault_va);
+			if(faulted_env->page_last_WS_element == NULL){
+
+     			LIST_INSERT_TAIL(&(faulted_env->page_WS_active_list), wsee);
+     			if (LIST_SIZE(&(faulted_env->page_WS_active_list))
+     					== faulted_env->page_WS_max_size) {
+     				faulted_env->page_last_WS_element = LIST_FIRST(
+     						&(faulted_env->page_WS_active_list));
+     			}
+
+             }else{
+            	 LIST_INSERT_BEFORE(&(faulted_env->page_WS_active_list),faulted_env->page_last_WS_element,wsee);
+             }
 			// do we need to mark the present bit of the page as 1? I think it should be done in the alloc_page function
-			LIST_INSERT_TAIL(&(faulted_env->page_WS_active_list), wsee);
+		//	LIST_INSERT_TAIL(&(faulted_env->page_WS_active_list), wsee);
 			// make last element points to tail if tests failed
 		}
 		else if(isPageReplacmentAlgorithmLRU(PG_REP_LRU_LISTS_APPROX))
@@ -353,7 +365,8 @@ void page_fault_handler(struct Env * faulted_env, uint32 fault_va)
 			if(tmp == E_PAGE_NOT_EXIST_IN_PF)
 			{
 
-				if(!(fault_va >= USTACKBOTTOM aand fault_va < USTACKTOP)  oor !(fault_va >= USER_HEAP_START aand fault_va < USER_HEAP_MAX))
+				if(!((fault_va >= USER_HEAP_START aand fault_va < USER_HEAP_MAX)
+						oor (fault_va >= USTACKBOTTOM aand fault_va < USTACKTOP)))
 				{
 					cprintf("Page is not a stack or a heap page sorry");
 					unmap_frame(faulted_env->env_page_directory, fault_va);
@@ -412,7 +425,8 @@ void page_fault_handler(struct Env * faulted_env, uint32 fault_va)
 			if(tmp == E_PAGE_NOT_EXIST_IN_PF)
 			{
 
-				if(!(fault_va >= USTACKBOTTOM aand fault_va < USTACKTOP)  oor !(fault_va >= USER_HEAP_START aand fault_va < USER_HEAP_MAX))
+				if(!((fault_va >= USER_HEAP_START aand fault_va < USER_HEAP_MAX)
+						oor (fault_va >= USTACKBOTTOM aand fault_va < USTACKTOP)))
 				{
 					cprintf("Page is not a stack or a heap page sorry");
 					unmap_frame(faulted_env->env_page_directory, fault_va);
@@ -460,7 +474,8 @@ void page_fault_handler(struct Env * faulted_env, uint32 fault_va)
 			if(tmp == E_PAGE_NOT_EXIST_IN_PF)
 			{
 
-				if(!(fault_va >= USTACKBOTTOM aand fault_va < USTACKTOP)  oor !(fault_va >= USER_HEAP_START aand fault_va < USER_HEAP_MAX))
+				if(!((fault_va >= USER_HEAP_START aand fault_va < USER_HEAP_MAX)
+						oor (fault_va >= USTACKBOTTOM aand fault_va < USTACKTOP)))
 				{
 					cprintf("Page is not a stack or a heap page sorry");
 					unmap_frame(faulted_env->env_page_directory, fault_va);
