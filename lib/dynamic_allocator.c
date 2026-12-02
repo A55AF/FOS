@@ -139,13 +139,13 @@ void free_block(void *va)
 	//TODO: [PROJECT'26.GM#1] DYNAMIC ALLOCATOR - [3] free_block
 	//Your code is here
 	if(va == NULL) return;
-
+  ///  cprintf("freeblock\n");
 	uint32 block_address = (uint32)va - META_DATA_SIZE;
 	struct BlockMetaData* block_metadata = (struct BlockMetaData*)(block_address);
 	uint32 block_size = BLOCK_SIZE(block_metadata->level);
-
+  //  cprintf("1\n");
 	if(block_metadata->is_free == 1) return;
-
+//	cprintf("1\n");
 	while(block_metadata->level < BUDDY_UPPER_LEVEL + 1) {
 	    uint32 buddy_address = (block_address ^ BLOCK_SIZE(block_metadata->level));
 		struct BlockMetaData* buddy_metadata = (struct BlockMetaData*)(buddy_address);
@@ -159,12 +159,14 @@ void free_block(void *va)
 		    break;
 		}
 	}
+//	cprintf("1\n");
 	block_metadata->is_free = 1;
 	if(block_metadata->level == BUDDY_UPPER_LEVEL + 1) {
 	    delete_buddy_space((void *)block_address);
 	} else {
     	LIST_INSERT_HEAD(&freeBlockLists[block_metadata->level], block_metadata);
 	}
+//	cprintf("finsied free block\n");
 	//Comment the following line
 	// panic("free_block() not implemented");
 }
