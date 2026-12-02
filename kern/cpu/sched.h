@@ -28,6 +28,7 @@ struct
 	struct kspinlock qlock;				/*2024*///Lock to protect all queues
 	struct Env_Queue env_new_queue;		// queue of all new envs
 	struct Env_Queue env_exit_queue;	// queue of all exited envs
+	uint32 starv_thershold;
 #if USE_KHEAP
 	struct Env_Queue *env_ready_queues;	// Ready queue(s) for the MLFQ or RR
 #else
