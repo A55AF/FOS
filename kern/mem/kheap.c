@@ -21,7 +21,7 @@ struct FreeBlock {
 };
 
 LIST_HEAD(FreeBlockList, FreeBlock);
-struct FreeBlockList free_block_list;
+struct FreeBlockList free_block_kernel_list;
 
 
 int32 size_starts_from_va[AV_PAGES + 1];
@@ -31,7 +31,7 @@ struct FreeBlock free_block_arr[AV_PAGES+1];
 struct FreeBlock* get_valid_start(uint32 size) {
 	struct FreeBlock *it, *exact_fit = NULL, *worst_fit = NULL;
 	// [    FREE    ] | BREAK
-	LIST_FOREACH(it, &free_block_list, FreeBlock){
+	LIST_FOREACH(it, &free_block_kernel_list, FreeBlock){
 		if(it->size == size){
 			exact_fit = it;
 		}
@@ -73,7 +73,7 @@ void kheap_init()
 	}
 	//==================================================================================
 	//==================================================================================
-	LIST_INIT(&free_block_list);
+	LIST_INIT(&free_block_kernel_list);
 
     init_kspinlock(&kheap_lock,"kheap lock");
 	//init_sleeplock(&KHEAP_SLEEP_LOCK, "kernel heap sleep lock");
@@ -191,12 +191,12 @@ void* kmalloc(unsigned int size)
 			int32 newStart = start + number_of_bytes;
 			int32 newSize = free_group->size - number_of_bytes;
 
-			LIST_REMOVE(&free_block_list, free_group);
+			LIST_REMOVE(&free_block_kernel_list, free_group);
 			if(newSize > 0){
 			    struct FreeBlock *rem = &free_block_arr[get_page_ind((void*)newStart)];
 			    rem->start = newStart;
 			    rem->size = newSize;
-			    LIST_INSERT_HEAD(&free_block_list, rem);
+			    LIST_INSERT_HEAD(&free_block_kernel_list, rem);
 			}
 
 			uint32 pg_ind = get_page_ind((void*)start);
@@ -262,7 +262,7 @@ void kfree(void* virtual_address)
 	// merge with before or after free blocks
 
 	struct FreeBlock *it = NULL, *prev = NULL, *next = NULL;
-			LIST_FOREACH(it, &free_block_list, FreeBlock) {
+			LIST_FOREACH(it, &free_block_kernel_list, FreeBlock) {
 				if (it->start + it->size == va_int) {
 					prev = it;
 				} else if(va_int + number_of_pages * PAGE_SIZE == it->start){
@@ -277,11 +277,11 @@ void kfree(void* virtual_address)
 		// needs merge with the one before it
 		cur_start = prev->start;
 		cur_size += prev->size;
-		LIST_REMOVE(&free_block_list, prev);
+		LIST_REMOVE(&free_block_kernel_list, prev);
 	}
 	if(next != NULL){
 		cur_size += next->size;
-		LIST_REMOVE(&free_block_list, next);
+		LIST_REMOVE(&free_block_kernel_list, next);
 	}
 
 	// check if it's the last segment
@@ -294,7 +294,7 @@ void kfree(void* virtual_address)
 	struct FreeBlock *cur = &free_block_arr[get_page_ind((void*)cur_start)];
 	cur->size = cur_size;
 	cur->start = cur_start;
-	LIST_INSERT_HEAD(&free_block_list, cur);
+	LIST_INSERT_HEAD(&free_block_kernel_list, cur);
 	release_kspinlock(&kheap_lock);
 	//	release_sleeplock(&KHEAP_SLEEP_LOCK);
 	return;
