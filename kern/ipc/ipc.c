@@ -5,7 +5,7 @@
  *      Author: HP
  */
 #include <kern/ipc/ipc.h>
-
+#include <kern/cpu/cpu.h>
 
 //==================================================================================//
 //============================== GIVEN FUNCTIONS ===================================//
@@ -67,7 +67,68 @@ int ipc_get_mailbox(uint32 mailboxHandle, struct Mailbox **mb, uint8 connectType
 	//TODO: [PROJECT'26.IM#5] IPC#2 - [5] ipc_get_mailbox
 	//Your code is here
 	//Comment the following line
-	panic("ipc_get_mailbox() is not implemented yet...!!");
+	if(mb == NULL) return E_MB_OPER_FAILED;
+
+	if((mailboxHandle & (1U << 31))) return E_MB_OPER_FAILED;
+	mailboxHandle |= (1U << 31);
+	
+    if(connectType < MB_OWNER || connectType > MB_RECEIVER) {
+        return E_MB_OPER_FAILED;
+    }
+    
+    struct Env* proc = get_cpu_proc();
+    if(proc == NULL) return E_MB_OPER_FAILED;
+    
+    acquire_kspinlock(&(proc->mailboxHandles.handleslock));
+    struct MailboxHandle* cur;
+    struct Mailbox* mailbox = NULL;
+    bool found = 0;
+    LIST_FOREACH(cur, &(proc->mailboxHandles.mailbox_handles_list), MailboxHandle) {
+        if((uint32)cur == mailboxHandle) {
+            found = 1;
+            mailbox = (struct Mailbox*)cur->mailboxVA;
+            break;
+        }
+    }
+    release_kspinlock(&(proc->mailboxHandles.handleslock));
+    if(!found)
+        return E_MB_NOT_EXIST;
+
+    if(mailbox == NULL) return E_MB_OPER_FAILED;
+    acquire_kspinlock(&(mailbox->lk));
+    int return_code = 0;
+    if(connectType == MB_OWNER) {
+        if(mailbox->ownerID != proc->env_id)
+            return_code = E_MB_INV_OWNER;
+    } else if(connectType == MB_SENDER) {
+        if(mailbox->ownerID != proc->env_id) {
+            bool found = 0;
+            for(int i = 0; i < MB_MAX_SENDERS; i++) {
+                uint32 id = mailbox->senders[i];
+                if(id == proc->env_id) {
+                    found = 1;
+                    break;
+                }
+            }
+            if(!found) return_code = E_MB_INV_REQUEST;
+        }
+    } else if(connectType == MB_RECEIVER) {
+        if(mailbox->ownerID != proc->env_id) {
+            bool found = 0;
+            for(int i = 0; i < MB_MAX_RECEIVERS; i++) {
+                uint32 id = mailbox->receivers[i];
+                if(id == proc->env_id) {
+                    found = 1;
+                    break;
+                }
+            }
+            if(!found) return_code = E_MB_INV_REQUEST;
+        }
+    }
+    release_kspinlock(&(mailbox->lk));
+    if(!return_code) *mb = mailbox;
+    return return_code;
+	// panic("ipc_get_mailbox() is not implemented yet...!!");
 
 	/* Get a pointer to the mailbox object using the info from the given handle
 	 * "mb" is a return param (passed by reference)
