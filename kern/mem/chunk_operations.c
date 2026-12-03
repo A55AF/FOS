@@ -185,6 +185,7 @@ void allocate_user_mem(struct Env* e, uint32 virtual_address, uint32 size)
 				panic("allocate_user_mem (chunk_operations.c): Cant make new page table");
 				return ;
 			}
+			pt_set_page_permissions(e->env_page_directory, cur_va, PERM_UHPAGE, PERM_PRESENT);
 		}
 	}
 }
@@ -215,7 +216,7 @@ void free_user_mem(struct Env* e, uint32 virtual_address, uint32 size)
 				pf_remove_env_page(e, cur_va);
                 env_page_ws_invalidate(e, cur_va);
 			}
-            pt_clear_page_table_entry(e->env_page_directory, cur_va);
+//            pt_clear_page_table_entry(e->env_page_directory, cur_va);
 		}
 	}
 }
