@@ -261,7 +261,7 @@ void sched_init_MLFQ(uint8 numOfLevels, uint8 *quantumOfEachLevel, uint32 starvT
 			  uint8 temp = quantumOfEachLevel[i];
 
 			  if( quantumOfEachLevel[i] == 0){
-				  temp = INIT_QUANTUM_IN_MS;
+				  temp = 0;
 			  }
 			    quantums[i] =  temp;
 		}
@@ -358,12 +358,17 @@ struct Env* fos_scheduler_MLFQ()
 	//Your code is here
 	//Comment the following line
     //panic("fos_scheduler_MLFQ() is not implemented yet...!!");
-	struct Env *nxt_env = NULL;
+
 	struct Env *cur_env = get_cpu_proc();
 	uint32 curtime = (uint32)read_tsc();
 	if(cur_env != NULL){
 		if(cur_env->env_status == ENV_READY){
 			 int lvl = cur_env->priority;
+			 if(quantums[lvl] == 0){
+				 cur_env->donebefore = 0;
+				 cur_env->lsttime = curtime;
+				 return cur_env;
+			 }
              if(cur_env->donebefore){
             	 lvl++;
             	 if(lvl >= num_of_ready_queues){
@@ -376,6 +381,7 @@ struct Env* fos_scheduler_MLFQ()
              enqueue(&ProcessQueues.env_ready_queues[lvl], cur_env);
 		}
 	}
+	struct Env *nxt_env = NULL;
 	for(int lvl = 0;lvl < num_of_ready_queues;lvl++){
 		if(!LIST_EMPTY(&ProcessQueues.env_ready_queues[lvl])){
 			nxt_env = dequeue(&ProcessQueues.env_ready_queues[lvl]);
@@ -383,6 +389,7 @@ struct Env* fos_scheduler_MLFQ()
 		}
 	}
 	if(nxt_env != NULL){
+		if(quantums[nxt_env->priority])
 		cpuclk_set_counter(quantums[nxt_env->priority]);
 	}
 	return nxt_env;
@@ -425,9 +432,48 @@ void clock_interrupt_handler(struct Trapframe* tf)
 		//TODO: [PROJECT'26.IM#3] CPU SCHEDULING - [4] clock_interrupt_handler
 		//Your code is here
 		//Comment the following line
-		panic("clock_interrupt_handler() is not implemented yet...!!");
-	}
 
+	    acquire_kspinlock(&ProcessQueues.qlock);
+	    uint32 time = read_tsc();
+	    struct Env *cur = get_cpu_proc();
+	    if(cur != NULL && cur->env_status == ENV_RUNNING){
+              if(quantums[cur->priority]){
+            	  cur->donebefore = 1;
+              }
+	    }
+	    for(int lvl = num_of_ready_queues - 1;lvl > 0;lvl--){
+	    	// to try we can take list first to get first one not starv yet break
+	    	// cause itis sorted on time
+            struct Env *it = dequeue(&ProcessQueues.env_ready_queues[lvl]);
+            while(it != NULL){
+            	uint32 spent = time - it->lsttime;
+            	if(spent < ProcessQueues.starv_thershold){
+            		LIST_INSERT_TAIL(&ProcessQueues.env_ready_queues[lvl], it);
+            		break;
+            	}
+            	it->priority = lvl - 1,it->lsttime = time;
+              enqueue(&ProcessQueues.env_ready_queues[lvl - 1],it);
+              it = dequeue(&ProcessQueues.env_ready_queues[lvl]);
+            }
+
+	    	/*struct Env *it = LIST_FIRST(&ProcessQueues.env_ready_queues[lvl]);
+	    	while(it != NULL){
+	    		struct Env *nxt = LIST_NEXT(it);
+	    		uint32 spent = time - it->lsttime;
+	    		if(spent >= ProcessQueues.starv_thershold){
+	    			LIST_REMOVE(&ProcessQueues.env_ready_queues[lvl],it);
+	    			it->priority = lvl - 1,it->lsttime = time;
+	    			enqueue(&ProcessQueues.env_ready_queues[lvl - 1],it);
+	    		}
+	    		it = nxt;*/
+ 	    }
+
+
+	    release_kspinlock(&ProcessQueues.qlock);
+		//	panic("clock_interrupt_handler() is not implemented yet...!!");
+
+
+	}
 	/********DON'T CHANGE THESE LINES***********/
 	ticks++ ;
 	struct Env* p = get_cpu_proc();
