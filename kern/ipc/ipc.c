@@ -7,6 +7,7 @@
 #include <kern/ipc/ipc.h>
 #include <kern/cpu/cpu.h>
 #include <kern/mem/kheap.h>
+#include <kern/proc/user_environment.h>
 #include <inc/error.h>
 
 //==================================================================================//
@@ -73,14 +74,14 @@ int ipc_get_mailbox(uint32 mailboxHandle, struct Mailbox **mb, uint8 connectType
 
 	if((mailboxHandle & (1U << 31))) return E_MB_OPER_FAILED;
 	mailboxHandle |= (1U << 31);
-	
+
     if(connectType < MB_OWNER || connectType > MB_RECEIVER) {
         return E_MB_OPER_FAILED;
     }
-    
+
     struct Env* proc = get_cpu_proc();
     if(proc == NULL) return E_MB_OPER_FAILED;
-    
+
     acquire_kspinlock(&(proc->mailboxHandles.handleslock));
     struct MailboxHandle* cur;
     struct Mailbox* mailbox = NULL;
@@ -188,11 +189,11 @@ int sys_ipc_create_mailbox(char *mailboxName)
 	    return E_MB_HANDLES_FULL;
 	}
 	release_kspinlock(&(proc->mailboxHandles.handleslock));
-	
+
 	struct Mailbox* mailbox = kmalloc(sizeof(struct Mailbox));
+	memset(mailbox, 0, sizeof(struct Mailbox));
 	if(mailbox == NULL) return E_NO_MEM;
 
-	memset(mailbox, 0, sizeof(struct Mailbox));
 	mailbox->ownerID = proc->env_id;
 	strcpy(mailbox->name, mailboxName);
 	LIST_INIT(&(mailbox->messages));
@@ -211,22 +212,120 @@ int sys_ipc_create_mailbox(char *mailboxName)
 	}
 	mailbox_handle->mailboxVA = (uint32)mailbox;
 	mailbox_handle->connectionType = MB_OWNER;
-	
+
 	LIST_INSERT_TAIL(&(mailbox_list), mailbox);
 	LIST_INSERT_TAIL(&(proc->mailboxHandles.mailbox_handles_list), mailbox_handle);
 	release_kspinlock(&(proc->mailboxHandles.handleslock));
-	
+
 	return (int)((uint32)mailbox_handle & ~(1U << 31));
 	//Comment the following line
 	// panic("sys_ipc_create_mailbox() is not implemented yet...!!");
+}
+
+void remove_mailbox_handle(struct Env* proc, struct Mailbox* mb) {
+	acquire_kspinlock(&(proc->mailboxHandles.handleslock));
+	struct MailboxHandle* cur = NULL;
+	LIST_FOREACH(cur, &(proc->mailboxHandles.mailbox_handles_list), MailboxHandle) {
+		if(cur->mailboxVA == (uint32)mb) {
+			LIST_REMOVE(&(proc->mailboxHandles.mailbox_handles_list), cur);
+			free_mailbox_handle(proc, cur);
+			break;
+		}
+	}
+	release_kspinlock(&(proc->mailboxHandles.handleslock));
+}
+
+void notify_blocked_procs(struct Channel* chan, struct Mailbox* mb, uint8 msg_type) {
+	struct Env* proc = NULL;
+	LIST_FOREACH(proc, &(chan->queue), Env) {
+		struct Mailbox* proc_mb = proc->myMailBox;
+		if(proc_mb == NULL) continue;
+		struct Message* msg = kmalloc(sizeof(struct Message));
+		if(msg == NULL) {
+			continue;
+		}
+		acquire_kspinlock(&(proc_mb->lk));
+		if(proc_mb->msgsCnt >= proc_mb->msgsMaxCnt) {
+			release_kspinlock(&(proc_mb->lk));
+			kfree(msg);
+			continue;
+		}
+		memset(msg, 0, sizeof(struct Message));
+		msg->type = msg_type;
+		msg->senderID = mb->ownerID;
+		msg->receiverID = proc->env_id;
+		msg->length = 0;
+		LIST_INSERT_TAIL(&(proc_mb->messages), msg);
+		proc_mb->msgsCnt++;
+		release_kspinlock(&(proc_mb->lk));
+	}
 }
 
 int sys_ipc_delete_mailbox(uint32 mailboxHandle)
 {
 	//TODO: [PROJECT'26.IM#5] IPC#2 - [2] sys_ipc_delete_mailbox
 	//Your code is here
+	struct Mailbox* mb = NULL;
+	int get_mb = ipc_get_mailbox(mailboxHandle, &mb, MB_OWNER);
+	if(get_mb) return get_mb;
+
+	struct MessagesList tmp_msgs;
+	LIST_INIT(&tmp_msgs);
+
+	acquire_kspinlock(&(mb->lk));
+	while(!LIST_EMPTY(&(mb->messages))) {
+	    struct Message* msg = LIST_FIRST(&(mb->messages));
+		LIST_REMOVE(&(mb->messages), msg);
+		LIST_INSERT_TAIL(&tmp_msgs, msg);
+	}
+	mb->msgsCnt = 0;
+
+	for(int i = 0; i < MB_MAX_SENDERS; i++) {
+	    uint32 id = mb->senders[i];
+		if(!id) continue;
+		struct Env* proc = NULL;
+		if(envid2env(id, &proc, 0)) continue;
+		remove_mailbox_handle(proc, mb);
+	}
+	for(int i = 0; i < MB_MAX_RECEIVERS; i++) {
+	    uint32 id = mb->receivers[i];
+		if(!id) continue;
+		struct Env* proc = NULL;
+		if(envid2env(id, &proc, 0)) continue;
+		remove_mailbox_handle(proc, mb);
+	}
+
+	struct Env* owner_proc = get_cpu_proc();
+	if(owner_proc == NULL) {
+    	release_kspinlock(&(mb->lk));
+    	return E_MB_OPER_FAILED;
+	}
+
+	remove_mailbox_handle(owner_proc, mb);
+
+	LIST_REMOVE(&mailbox_list, mb);
+	release_kspinlock(&(mb->lk));
+
+	notify_blocked_procs(&(mb->blockedSenders), mb, MSG_SEND_INV_MB);
+	notify_blocked_procs(&(mb->blockedReceivers), mb, MSG_RCV_INV_MB);
+
+	wakeup_all(&(mb->blockedSenders));
+	wakeup_all(&(mb->blockedReceivers));
+
+
+	memset(mb, 0, sizeof(struct Mailbox));
+	kfree(mb);
+
+	// move this in the end after releasing the mb
+	while(!LIST_EMPTY(&(tmp_msgs))) {
+	    struct Message* msg = LIST_FIRST(&(tmp_msgs));
+		LIST_REMOVE(&tmp_msgs, msg);
+		kfree(msg);
+	}
+
+	return 0;
 	//Comment the following line
-	panic("sys_ipc_delete_mailbox() is not implemented yet...!!");
+	// panic("sys_ipc_delete_mailbox() is not implemented yet...!!");
 }
 
 int sys_ipc_connect(uint32 ownerID, char *mailboxName, uint8 connectType)
