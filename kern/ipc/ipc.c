@@ -6,6 +6,8 @@
  */
 #include <kern/ipc/ipc.h>
 #include <kern/cpu/cpu.h>
+#include <kern/mem/kheap.h>
+#include <inc/error.h>
 
 //==================================================================================//
 //============================== GIVEN FUNCTIONS ===================================//
@@ -158,8 +160,65 @@ int sys_ipc_create_mailbox(char *mailboxName)
 {
 	//TODO: [PROJECT'26.IM#5] IPC#2 - [1] sys_ipc_create_mailbox
 	//Your code is here
+	if(mailboxName == NULL )
+	    return E_MB_OPER_FAILED;
+
+	if(strlen(mailboxName) >= NAMELEN || strlen(mailboxName) == 0)
+	    return E_MB_OPER_FAILED;
+
+	struct Env* proc = get_cpu_proc();
+	if(proc == NULL) return E_MB_OPER_FAILED;
+
+	struct Mailbox* cur;
+	bool found = 0;
+	LIST_FOREACH(cur, &mailbox_list, Mailbox) {
+	    if(cur->ownerID == proc->env_id && !strcmp(mailboxName, cur->name)) {
+			found = 1;
+			break;
+		}
+	}
+	if(found) return E_MB_EXIST;
+
+	if(LIST_SIZE(&mailbox_list) >= MB_MAX_LIST_SIZE)
+	    return E_MB_LIST_FULL;
+
+	acquire_kspinlock(&(proc->mailboxHandles.handleslock));
+	if(LIST_SIZE(&(proc->mailboxHandles.mailbox_handles_list)) >= MB_MAX_HANDLES) {
+	    release_kspinlock(&(proc->mailboxHandles.handleslock));
+	    return E_MB_HANDLES_FULL;
+	}
+	release_kspinlock(&(proc->mailboxHandles.handleslock));
+	
+	struct Mailbox* mailbox = kmalloc(sizeof(struct Mailbox));
+	if(mailbox == NULL) return E_NO_MEM;
+
+	memset(mailbox, 0, sizeof(struct Mailbox));
+	mailbox->ownerID = proc->env_id;
+	strcpy(mailbox->name, mailboxName);
+	LIST_INIT(&(mailbox->messages));
+	mailbox->msgsCnt = 0;
+	mailbox->msgsMaxCnt = MB_MAX_MESSAGES;
+	init_channel(&(mailbox->blockedSenders), proc->prog_name);
+	init_channel(&(mailbox->blockedReceivers), proc->prog_name);
+	init_kspinlock(&(mailbox->lk), proc->prog_name);
+
+	acquire_kspinlock(&(proc->mailboxHandles.handleslock));
+	struct MailboxHandle* mailbox_handle = allocate_mailbox_handle(proc);
+	if(mailbox_handle == NULL) {
+	    release_kspinlock(&(proc->mailboxHandles.handleslock));
+		kfree(mailbox);
+		return E_MB_HANDLES_FULL;
+	}
+	mailbox_handle->mailboxVA = (uint32)mailbox;
+	mailbox_handle->connectionType = MB_OWNER;
+	
+	LIST_INSERT_TAIL(&(mailbox_list), mailbox);
+	LIST_INSERT_TAIL(&(proc->mailboxHandles.mailbox_handles_list), mailbox_handle);
+	release_kspinlock(&(proc->mailboxHandles.handleslock));
+	
+	return (int)((uint32)mailbox_handle & ~(1U << 31));
 	//Comment the following line
-	panic("sys_ipc_create_mailbox() is not implemented yet...!!");
+	// panic("sys_ipc_create_mailbox() is not implemented yet...!!");
 }
 
 int sys_ipc_delete_mailbox(uint32 mailboxHandle)
