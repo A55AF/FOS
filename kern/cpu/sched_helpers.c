@@ -114,14 +114,21 @@ struct Env* find_env_in_queue(struct Env_Queue* queue, uint32 envID)
 void sched_delete_ready_queues()
 {
 #if USE_KHEAP
+//	cprintf("delete ready queues\n");
+	//if(holding_kspinlock(&ProcessQueues.qlock))panic("ana holding ya 7abibi");
 	acquire_kspinlock(&ProcessQueues.qlock);
 	{
+	//	cprintf("ana 5dt el lock\n");
+		//cprintf("0 in delte \n");
 		if (ProcessQueues.env_ready_queues != NULL)
 			kfree(ProcessQueues.env_ready_queues);
+//		cprintf("1 in delte \n");
 		if (quantums != NULL)
 			kfree(quantums);
+//		cprintf("2 in delte \n");
 	}
 	release_kspinlock(&ProcessQueues.qlock);
+	//cprintf("ana sbt el lock\n");
 
 #endif
 }
@@ -685,7 +692,14 @@ void sched_set_starv_thresh(uint32 starvThresh)
 	//TODO: [PROJECT'26.IM#3] CPU SCHEDULING - [1] sched_set_starv_thresh
 	//Your code is here
 	//Comment the following line
-	panic("sched_set_starv_thresh() is not implemented yet...!!");
+#if USE_KHEAP
+	acquire_kspinlock(&(ProcessQueues.qlock));
+	//cprintf("acquire fe starv \n");
+	ProcessQueues.starv_thershold = starvThresh;
+	release_kspinlock(&(ProcessQueues.qlock));
+	//cprintf("release fe starv \n");
+#endif
+//	panic("sched_set_starv_thresh() is not implemented yet...!!");
 }
 /************************************************************************************/
 
