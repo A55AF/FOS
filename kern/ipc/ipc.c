@@ -832,17 +832,7 @@ int sys_ipc_broadcast(uint32 destMailboxHandle, struct Message *msg)
 			continue;
 		}
 
-		memset(local_msg, 0, sizeof(struct Message));
-		local_msg->receiverID = msg->receiverID;
-		local_msg->length = 0;
-		local_msg->senderID = msg->senderID;
-		local_msg->type = msg->type;
-		if(msg->type == MSG_DATA) {
-		    local_msg->length = msg->length;
-    		for(int j = 0; j < msg->length; j++) {
-    		    local_msg->data[j] = msg->data[j];
-    		}
-		}
+		copy_message(msg, local_msg);
 
 		struct Mailbox* local_mb = receiver->myMailBox;
 		acquire_kspinlock(&(local_mb->lk));
