@@ -441,8 +441,88 @@ int sys_ipc_disconnect(uint32 mailboxHandle)
 {
 	//TODO: [PROJECT'26.IM#5] IPC#2 - [4] sys_ipc_disconnect
 	//Your code is here
+	if((mailboxHandle & (1U << 31))) return E_MB_NOT_EXIST;
+	mailboxHandle |= (1U << 31);
+	
+	struct Env* proc = get_cpu_proc();
+	if(proc == NULL) return E_MB_OPER_FAILED;
+	
+	acquire_kspinlock(&(proc->mailboxHandles.handleslock));
+	struct MailboxHandle* cur = NULL;
+	struct MailboxHandle* mb_handle = NULL;
+	LIST_FOREACH(cur, &(proc->mailboxHandles.mailbox_handles_list), MailboxHandle) {
+	    if((uint32)cur == mailboxHandle) {
+			mb_handle = cur;
+			break;
+		}
+	}
+	if(mb_handle == NULL) {
+	    release_kspinlock(&(proc->mailboxHandles.handleslock));
+	    return E_MB_NOT_EXIST;
+	}
+
+	uint8 connectType = mb_handle->connectionType;
+	release_kspinlock(&(proc->mailboxHandles.handleslock));
+	if(connectType == MB_OWNER) return E_MB_INV_REQUEST;
+	mailboxHandle &= ~(1U << 31);
+	
+	struct Mailbox* mb = NULL;
+	int return_code = ipc_get_mailbox(mailboxHandle, &mb, connectType);
+	if(return_code) return return_code;
+	
+
+	acquire_kspinlock(&(mb->lk));
+	acquire_kspinlock(&(proc->mailboxHandles.handleslock));
+	if(proc->env_id == mb->ownerID) {
+		release_kspinlock(&(proc->mailboxHandles.handleslock));
+	    release_kspinlock(&(mb->lk));
+		return E_MB_INV_REQUEST;
+	}
+	
+	if(mb_handle->connectionType == MB_SENDER) {
+	    bool found = 0;
+	    for(int i = 0; i < MB_MAX_SENDERS; i++) {
+			uint32 *id = &(mb->senders[i]);
+			if(*id == proc->env_id) {
+			    found = 1;
+				*id = 0;
+				break;
+			}
+		}
+		if(!found) {
+			release_kspinlock(&(proc->mailboxHandles.handleslock));
+		    release_kspinlock(&(mb->lk));
+			return E_MB_INV_REQUEST;
+		}
+	} else if(mb_handle->connectionType == MB_RECEIVER) {
+	    bool found = 0;
+		for(int i = 0; i < MB_MAX_RECEIVERS; i++) {
+		    uint32 *id = &(mb->receivers[i]);
+			if(*id == proc->env_id) {
+			    found = 1;
+				*id = 0;
+				break;
+			}
+		}
+		if(!found) {
+			release_kspinlock(&(proc->mailboxHandles.handleslock));
+		    release_kspinlock(&(mb->lk));
+			return E_MB_INV_REQUEST;
+		}
+	} else {
+		release_kspinlock(&(proc->mailboxHandles.handleslock));
+	    release_kspinlock(&(mb->lk));
+		return E_MB_INV_REQUEST;
+	} 
+
+    LIST_REMOVE(&(proc->mailboxHandles.mailbox_handles_list), mb_handle);
+	free_mailbox_handle(proc, mb_handle);
+	release_kspinlock(&(proc->mailboxHandles.handleslock));
+    release_kspinlock(&(mb->lk));
+
+	return 0;
 	//Comment the following line
-	panic("sys_ipc_disconnect() is not implemented yet...!!");
+	// panic("sys_ipc_disconnect() is not implemented yet...!!");
 }
 
 int sys_ipc_broadcast(uint32 destMailboxHandle, struct Message *msg)
