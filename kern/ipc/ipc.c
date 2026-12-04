@@ -51,6 +51,21 @@ void free_mailbox_handle(struct Env* e, struct MailboxHandle* mailboxHandle)
 /**********************/
 /*Kernel IPC Functions*/
 /**********************/
+
+void copy_message(struct Message * src, struct Message * dest){
+	dest->type = src->type;
+	dest->receiverID = src->receiverID;
+	dest->senderID = src->senderID;
+	dest->length = 0;
+	memset(dest->data, 0, sizeof(dest->data));
+	if(dest->type == MSG_DATA){
+		dest->length = src->length;
+		for(int i=0; i<dest->length; i++){
+			dest->data[i] = src->data[i];
+		}
+	}
+}
+
 int ipc_create_env_mailbox(struct Env *e, uint32 mailboxSize)
 {
 	//TODO: [PROJECT'26.IM#4] IPC#1 - [2] ipc_create_env_mailbox
@@ -132,43 +147,47 @@ int ipc_delete_env_mailbox(struct Env *e)
 
 	if(blocked_cnt){
 		struct Env **blocked_senders = (struct Env **)kmalloc(blocked_cnt * sizeof(struct Env *));
-		acquire_kspinlock(&ProcessQueues.qlock);
-		int i=0;
-		struct Env *s = NULL;
-		LIST_FOREACH(s, &(mb->blockedSenders.queue), Env){
-			if(i<blocked_cnt)
-				blocked_senders[i++] = s;
-		}
-		release_kspinlock(&ProcessQueues.qlock);
-		for(int i=0; i<blocked_cnt; i++){
-			struct Env * s = blocked_senders[i];
-			if(s == NULL || s ->myMailBox == NULL)continue;
-			struct Message *msg = (struct Message *)kmalloc(sizeof(struct Message));
-			if(msg == NULL)continue;
-			memset(msg, 0, sizeof(msg));
-			msg->senderID = e->env_id;
-			msg->receiverID = s->env_id;
-			msg->type = MSG_SEND_INV_MB;
-			msg->length = 0;
-
-			bool sent = 0;
-			acquire_kspinlock(&(s->myMailBox->lk));
-			if (s->myMailBox != NULL &&
-				s->myMailBox->msgsMaxCnt > 0 &&
-				s->myMailBox->msgsCnt < s->myMailBox->msgsMaxCnt)
-			{
-				LIST_INSERT_TAIL(&(s->myMailBox->messages), msg);
-				s->myMailBox->msgsCnt++;
-				wakeup_one(&(s->myMailBox->blockedReceivers));
-				sent = 1;
+		if(blocked_senders != NULL){
+			acquire_kspinlock(&ProcessQueues.qlock);
+			int j=0;
+			struct Env *s = NULL;
+			LIST_FOREACH(s, &(mb->blockedSenders.queue), Env){
+				if(j<blocked_cnt)
+					blocked_senders[j++] = s;
 			}
-			release_kspinlock(&(s->myMailBox->lk));
+			release_kspinlock(&ProcessQueues.qlock);
+			for(int i=0; i<j; i++){
+				struct Env * s = blocked_senders[i];
+				if(s == NULL)continue;
+				struct Mailbox * smb = s->myMailBox;
+				if(smb == NULL)continue;
+				struct Message *msg = (struct Message *)kmalloc(sizeof(struct Message));
+				if(msg == NULL)continue;
+				memset(msg, 0, sizeof(struct Message));
+				msg->senderID = e->env_id;
+				msg->receiverID = s->env_id;
+				msg->type = MSG_SEND_INV_MB;
+				msg->length = 0;
 
-			if(!sent)kfree(msg);
+				bool sent = 0;
 
-		}
-		if(blocked_senders != NULL)
+				acquire_kspinlock(&(smb->lk));
+				if (smb == s->myMailBox &&
+					smb->msgsMaxCnt > 0 &&
+					smb->msgsCnt < smb->msgsMaxCnt)
+				{
+					LIST_INSERT_TAIL(&(smb->messages), msg);
+					smb->msgsCnt++;
+					wakeup_one(&(smb->blockedReceivers));
+					sent = 1;
+				}
+				release_kspinlock(&(smb->lk));
+
+				if(!sent)kfree(msg);
+
+			}
 			kfree(blocked_senders);
+		}
 	}
 
 	wakeup_all(&(mb->blockedSenders));
@@ -217,6 +236,7 @@ int sys_ipc_send(uint32 destMailboxHandle, struct Message *msg)
 			return ret;
 	}
 
+	if(dest_mb == NULL)return E_MB_NOT_EXIST;
 
 
 	struct Message *nmsg = (struct Message *)kmalloc(sizeof(struct Message));
@@ -225,16 +245,19 @@ int sys_ipc_send(uint32 destMailboxHandle, struct Message *msg)
 	if(nmsg == NULL){
 		return E_NO_MEM;
 	}
+//	memset(nmsg, 0, sizeof(struct Message));
+//
+//	nmsg->length = msg->length;
+//	nmsg->receiverID = msg->receiverID;
+//	nmsg->senderID = msg->senderID;
+//	nmsg->type = msg->type;
+//
+//	if(nmsg->type == MSG_DATA)
+//		for(int i=0; i<MSG_MAX_SIZE; i++){
+//			nmsg->data[i] = msg->data[i];
+//		}
 
-	nmsg->length = msg->length;
-	nmsg->receiverID = msg->receiverID;
-	nmsg->senderID = msg->senderID;
-	nmsg->type = msg->type;
-
-	if(nmsg->type == MSG_DATA)
-		for(int i=0; i<MSG_MAX_SIZE; i++){
-			nmsg->data[i] = msg->data[i];
-		}
+	copy_message(msg, nmsg);
 
 	acquire_kspinlock(&(dest_mb->lk));
 
@@ -246,6 +269,7 @@ int sys_ipc_send(uint32 destMailboxHandle, struct Message *msg)
 	if (dest_mb->msgsMaxCnt == 0)
 		{
 			release_kspinlock(&(dest_mb->lk));
+			kfree(nmsg);
 			return E_MB_NOT_EXIST;
 		}
 
@@ -312,14 +336,17 @@ int sys_ipc_receive(uint32 srcMailboxHandle, struct Message *msg)
 
 	// now we have the message but it's in the kernel mem
 
-	msg->length = kernel_msg->length;
-	msg->receiverID = kernel_msg->receiverID;
-	msg->senderID = kernel_msg->senderID;
-	msg->type = kernel_msg->type;
+//	msg->length = kernel_msg->length;
+//	msg->receiverID = kernel_msg->receiverID;
+//	msg->senderID = kernel_msg->senderID;
+//	msg->type = kernel_msg->type;
+//
+//	for(int i=0; i<MSG_MAX_SIZE; i++){
+//		msg->data[i] = kernel_msg->data[i];
+//	}
 
-	for(int i=0; i<MSG_MAX_SIZE; i++){
-		msg->data[i] = kernel_msg->data[i];
-	}
+	copy_message(kernel_msg, msg);
+
 	kfree(kernel_msg);
 
 	return 0;

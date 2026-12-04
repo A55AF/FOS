@@ -57,8 +57,8 @@ int ipc_receive(uint32 srcMailboxHandle, struct Message *msg)
 	//Comment the following line
 	//panic("ipc_receive() is not implemented yet...!!");
 
-	if(msg == NULL || (msg->receiverID != (uint32)(myEnv->env_id) && msg->receiverID != UINT_MAX) ||
-			(msg->type == MSG_DATA && msg->length == 0) || msg->length > MSG_MAX_SIZE){
+	if(msg == NULL || (msg->receiverID != (uint32)(myEnv->env_id) && msg->receiverID != UINT_MAX ||
+			msg->length > MSG_MAX_SIZE)){
 		return E_MB_OPER_FAILED;
 	}
 	int32 ret = sys_ipc_receive(srcMailboxHandle, msg);
