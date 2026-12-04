@@ -12,7 +12,7 @@
 #define BELONGS_TO_BUDDY (-10)
 #define AV_PAGES ((KERNEL_HEAP_MAX - KERNEL_HEAP_START) / PAGE_SIZE)
 struct sleeplock KHEAP_SLEEP_LOCK;
-
+struct kspinlock kheap_lock;
 struct FreeBlock {
 	uint32 start;
 	uint32 size;
@@ -75,8 +75,8 @@ void kheap_init()
 	//==================================================================================
 	LIST_INIT(&free_block_list);
 
-
-	init_sleeplock(&KHEAP_SLEEP_LOCK, "kernel heap sleep lock");
+    init_kspinlock(&kheap_lock,"kheap lock");
+	//init_sleeplock(&KHEAP_SLEEP_LOCK, "kernel heap sleep lock");
 }
 /************************************************************************************/
 
@@ -128,14 +128,17 @@ void* kmalloc(unsigned int size)
 
 	// remaining blocking
 	if(size == 0 || size > KERNEL_HEAP_MAX - KERNEL_HEAP_START){
+		//cprintf("remaing case\n");
 		return NULL;
 	}
 	if(size <= DYN_ALLOC_MAX_BLOCK_SIZE - META_DATA_SIZE){
+	//	cprintf("alloc block ya 7abibi\n");
 		return alloc_block(size);
 		// panic("Dynamic allocator not implemented");
 	}
-	acquire_sleeplock(&KHEAP_SLEEP_LOCK);
-
+	//acquire_sleeplock(&KHEAP_SLEEP_LOCK);
+    acquire_kspinlock(&kheap_lock);
+//    cprintf("ana 5dt el lock\n");
 		//	LIST_INSERT_HEAD(&list_to_add, &struct_element);
 		int number_of_pages = (size + PAGE_SIZE - 1) / PAGE_SIZE;
 		int32 number_of_bytes = number_of_pages * PAGE_SIZE;
@@ -145,7 +148,10 @@ void* kmalloc(unsigned int size)
 
 			uint32 start = kheapPageAllocBreak;
 
-			if(number_of_pages * PAGE_SIZE > KERNEL_HEAP_MAX - start) return NULL;
+			if(number_of_pages * PAGE_SIZE > KERNEL_HEAP_MAX - start) {
+				release_kspinlock(&kheap_lock);
+				return NULL;
+			}
 
 			kheapPageAllocBreak += number_of_pages * PAGE_SIZE;
 
@@ -163,7 +169,9 @@ void* kmalloc(unsigned int size)
 			}
 			uint32 pg_ind = get_page_ind((void*)start);
 			size_starts_from_va[pg_ind] = number_of_pages;
-			release_sleeplock(&KHEAP_SLEEP_LOCK);
+			//release_sleeplock(&KHEAP_SLEEP_LOCK);
+	//		cprintf("hsebh\n");
+			release_kspinlock(&kheap_lock);
 			return (void*)start;
 		}
 		else if(free_group->size >= number_of_bytes){
@@ -193,7 +201,9 @@ void* kmalloc(unsigned int size)
 
 			uint32 pg_ind = get_page_ind((void*)start);
 			size_starts_from_va[pg_ind] = number_of_pages;
-			release_sleeplock(&KHEAP_SLEEP_LOCK);
+			//release_sleeplock(&KHEAP_SLEEP_LOCK);
+		//	cprintf("hsebh\n");
+			release_kspinlock(&kheap_lock);
 			return (void*)start;
 		}else{
 			panic("fi 7aga 8alt, kernel kmalloc");
@@ -222,13 +232,16 @@ void kfree(void* virtual_address)
 		panic("kfree: this is not start of a block or nothing stored from this va.");
 		return;
 	}
-	acquire_sleeplock(&KHEAP_SLEEP_LOCK);
+	//acquire_sleeplock(&KHEAP_SLEEP_LOCK);
+
 	if(number_of_pages == BELONGS_TO_BUDDY){
+
+		//release_kspinlock(&kheap_lock);
 		free_block(virtual_address);
-		release_sleeplock(&KHEAP_SLEEP_LOCK);
+		//release_sleeplock(&KHEAP_SLEEP_LOCK);
 		return;
 	}
-
+    acquire_kspinlock(&kheap_lock);
 	// loop from va to end
 	// free each block
 	// check if merge
@@ -274,14 +287,16 @@ void kfree(void* virtual_address)
 	// check if it's the last segment
 	if(cur_start + cur_size == kheapPageAllocBreak){
 		kheapPageAllocBreak -= cur_size;
-		release_sleeplock(&KHEAP_SLEEP_LOCK);
+		release_kspinlock(&kheap_lock);
+		//		release_sleeplock(&KHEAP_SLEEP_LOCK);
 		return;
 	}
 	struct FreeBlock *cur = &free_block_arr[get_page_ind((void*)cur_start)];
 	cur->size = cur_size;
 	cur->start = cur_start;
 	LIST_INSERT_HEAD(&free_block_list, cur);
-	release_sleeplock(&KHEAP_SLEEP_LOCK);
+	release_kspinlock(&kheap_lock);
+	//	release_sleeplock(&KHEAP_SLEEP_LOCK);
 	return;
 
 

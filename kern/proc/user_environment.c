@@ -1116,6 +1116,9 @@ void complete_environment_initialization(struct Env* e)
 		e->env_parent_id = cur_env->env_id;//curenv is the parent;
 	//========================================================
 	e->env_status = ENV_NEW;
+	e->priority = 0;
+	e->donebefore = 0;
+	e->lsttime = 0;
 
 	// Clear out all the saved register state,
 	// to prevent the register values
