@@ -365,7 +365,7 @@ struct Env* fos_scheduler_MLFQ()
 		if(cur_env->env_status == ENV_READY){
 			 int lvl = cur_env->priority;
 			 if(quantums[lvl] == 0){
-				 cur_env->donebefore = 0;
+				 cur_env->donebefore = 1;
 				 cur_env->lsttime = curtime;
 				 return cur_env;
 			 }
@@ -389,6 +389,7 @@ struct Env* fos_scheduler_MLFQ()
 		}
 	}
 	if(nxt_env != NULL){
+		nxt_env->donebefore = 1;
 		if(quantums[nxt_env->priority])
 		cpuclk_set_counter(quantums[nxt_env->priority]);
 	}
@@ -435,12 +436,6 @@ void clock_interrupt_handler(struct Trapframe* tf)
 
 	    acquire_kspinlock(&ProcessQueues.qlock);
 	    uint32 time = read_tsc();
-	    struct Env *cur = get_cpu_proc();
-	    if(cur != NULL && cur->env_status == ENV_RUNNING){
-              if(quantums[cur->priority]){
-            	  cur->donebefore = 1;
-              }
-	    }
 	    for(int lvl = num_of_ready_queues - 1;lvl > 0;lvl--){
 	    	// to try we can take list first to get first one not starv yet break
 	    	// cause itis sorted on time
