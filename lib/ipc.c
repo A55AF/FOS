@@ -72,8 +72,20 @@ int ipc_broadcast(uint32 destMailboxHandle, struct Message *msg)
 {
 	//TODO: [PROJECT'26.IM#5] IPC#2 - [6] ipc_broadcast
 	//Your code is here
+	if(msg == NULL) goto ERROR;
+	if(msg->length > MSG_MAX_SIZE) goto ERROR;
+	int32 proc_id = sys_getenvid();
+	if(msg->senderID != proc_id) goto ERROR;
+	if(msg->receiverID != UINT_MAX) goto ERROR;
+
+	int32 exit_code = sys_ipc_broadcast(destMailboxHandle,msg);
+	if(exit_code < 0) panic("ipc_broadcast(): Error while calling sys_ipc_broadcast()");
+	return exit_code;
+	ERROR:
+	return E_MB_OPER_FAILED;
+
 	//Comment the following line
-	panic("ipc_broadcast() is not implemented yet...!!");
+	// panic("ipc_broadcast() is not implemented yet...!!");
 
 }
 
