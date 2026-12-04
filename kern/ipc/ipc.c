@@ -50,9 +50,34 @@ int ipc_create_env_mailbox(struct Env *e, uint32 mailboxSize)
 	//TODO: [PROJECT'26.IM#4] IPC#1 - [2] ipc_create_env_mailbox
 	//Your code is here
 	//Comment the following line
-	warn("Not Implemented Yet!");
+	// warn("Not Implemented Yet!");
 
 	//Note: this function already called in initialize_environment(...)
+
+	if(e == NULL){
+		return E_BAD_ENV;
+	}
+
+	void* space = kmalloc(sizeof(struct Mailbox));
+	if(space == NULL){
+		return E_NO_MEM;
+	}
+
+	struct Mailbox * mailbox = (struct Mailbox *)space;
+
+	mailbox->ownerID = e->env_id;
+	LIST_INIT(&(mailbox->messages));
+	mailbox->msgsCnt = 0;
+	mailbox->msgsMaxCnt = mailboxSize;
+	init_channel(&(mailbox->blockedReceivers));
+	init_channel(&(mailbox->blockedSenders));
+	init_kspinlock(&(mailbox->lk));
+	for(int i=0; i<NAMELEN; i++){
+		mailbox->name[i] = e->prog_name[i];
+	}
+
+	e->myMailBox = mailbox;
+
 	return 0;
 }
 int ipc_delete_env_mailbox(struct Env *e)

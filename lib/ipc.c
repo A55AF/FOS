@@ -16,9 +16,20 @@ int ipc_create_data_message(uint8 *data, uint16 length, struct Message* msg)
 	//TODO: [PROJECT'26.IM#4] IPC#1 - [1] ipc_create_data_message
 	//Your code is here
 	//Comment the following line
-	panic("ipc_create_data_message() is not implemented yet...!!");
+	// panic("ipc_create_data_message() is not implemented yet...!!");
 	//Note: msg is a return param (passed by reference)
+	if(length > MSG_MAX_SIZE || length == 0 || data == NULL){
+		msg = NULL;
+		return E_MB_INV_MSG;
+	}
+	msg->type = MSG_DATA;
+	msg->length = length;
 
+	memset(msg->data, 0, sizeof(msg->data));
+
+	for(int i=0; i<length; i++){
+		msg->data[i] = *(data+i);
+	}
 	return 0;
 }
 int ipc_send(uint32 destMailboxHandle, struct Message *msg)
