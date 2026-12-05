@@ -165,10 +165,29 @@ void* sys_sbrk(int numOfPages)
 //=====================================
 void allocate_user_mem(struct Env* e, uint32 virtual_address, uint32 size)
 {
-	//TODO: [PROJECT'26.IM#2] USER HEAP - [4] allocate_user_mem
-	//Your code is here
-	//Comment the following line
-	panic("allocate_user_mem() is not implemented yet...!!");
+	if(virtual_address % PAGE_SIZE != 0){
+		// i dont know what to do
+		panic("allocate_user_mem (chunk_operations.c): Virtual address is not multiple of PAGE_SIZE");
+		return ;
+	}
+	size = ROUNDUP(size, PAGE_SIZE);
+	uint32 number_of_pages = size / PAGE_SIZE;
+
+	for(int i = 0; i < number_of_pages; ++i){
+		uint32 cur_va = virtual_address + i * PAGE_SIZE;
+		uint32 *pg_table = NULL;
+		if(get_page_table(e->env_page_directory, cur_va, &pg_table) == TABLE_IN_MEMORY){
+			pt_set_page_permissions(e->env_page_directory, cur_va, PERM_UHPAGE, PERM_PRESENT);
+		}
+		else {
+			pg_table = create_page_table(e->env_page_directory, cur_va);
+			if(pg_table == NULL){
+				panic("allocate_user_mem (chunk_operations.c): Cant make new page table");
+				return ;
+			}
+			pt_set_page_permissions(e->env_page_directory, cur_va, PERM_UHPAGE, PERM_PRESENT);
+		}
+	}
 }
 
 //=====================================
@@ -176,10 +195,30 @@ void allocate_user_mem(struct Env* e, uint32 virtual_address, uint32 size)
 //=====================================
 void free_user_mem(struct Env* e, uint32 virtual_address, uint32 size)
 {
-	//TODO: [PROJECT'26.IM#2] USER HEAP - [6] free_user_mem
-	//Your code is here
-	//Comment the following line
-	panic("free_user_mem() is not implemented yet...!!");
+	if(virtual_address % PAGE_SIZE != 0){
+		// i dont know what to do
+		panic("allocate_user_mem (chunk_operations.c): Virtual address is not multiple of PAGE_SIZE");
+		return ;
+	}
+	size = ROUNDUP(size, PAGE_SIZE);
+	uint32 number_of_pages = size / PAGE_SIZE;
+
+	for(int i = 0; i < number_of_pages; ++i){
+		uint32 cur_va = virtual_address + i * PAGE_SIZE;
+		uint32 *pg_table = NULL;
+		if(get_page_table(e->env_page_directory, cur_va, &pg_table) == TABLE_IN_MEMORY){
+			if((pt_get_page_permissions(e->env_page_directory, cur_va) & PERM_PRESENT) == 0){
+				pt_set_page_permissions(e->env_page_directory, cur_va, 0, PERM_UHPAGE);
+				pf_remove_env_page(e, cur_va);
+			}
+			else {
+				pt_set_page_permissions(e->env_page_directory, cur_va, 0, PERM_UHPAGE);
+				pf_remove_env_page(e, cur_va);
+                env_page_ws_invalidate(e, cur_va);
+			}
+//            pt_clear_page_table_entry(e->env_page_directory, cur_va);
+		}
+	}
 }
 
 //=====================================
