@@ -192,8 +192,15 @@ void fault_handler(struct Trapframe *tf)
 				env_exit() ;
 			}
 
-			if(!(perms andwise PERM_WRITEABLE) aand (perms andwise PERM_PRESENT)){
+			// TO BE REVIEWD - ebrahim edited this
+			// the old condition misses the read only pages and present pages that doesn't have perm user
+//			if(!(perms andwise PERM_WRITEABLE) aand (perms andwise PERM_PRESENT)){
 
+			uint32 pde = faulted_env->env_page_directory[PDX(fault_va)];
+			if ((perms & PERM_PRESENT) &&
+			    (!(perms & PERM_WRITEABLE) || !(perms & PERM_USER) ||
+			     !(pde & PERM_WRITEABLE)   || !(pde & PERM_USER)))
+			{
 				cprintf("Page is not writable sorry") ;
 				env_exit() ;
 			}
@@ -353,7 +360,7 @@ void page_fault_handler(struct Env * faulted_env, uint32 fault_va)
 			// we loop through the second list and check if the faulted page is in it?
 			// we should reconsider the 3 free bits to use it?
 		//	cprintf("heloooooooooooo\n") ;
-			
+
 			uint32 activeCapp = faulted_env->page_WS_max_size - faulted_env->page_2nd_WS_size;
    			struct WorkingSetElement* wsee = NULL;
     		struct WorkingSetElement* elm;
@@ -401,7 +408,7 @@ void page_fault_handler(struct Env * faulted_env, uint32 fault_va)
     		}
     		LIST_INSERT_HEAD(&(faulted_env->page_WS_active_list), wsee);
     		faulted_env->page_last_WS_element = LIST_LAST(&(faulted_env->page_WS_active_list));
-			
+
 		}
 	}
 	else
@@ -483,7 +490,7 @@ void page_fault_handler(struct Env * faulted_env, uint32 fault_va)
         		}
         		LIST_REMOVE(&(faulted_env->page_WS_second_list), victim);
         		unmap_frame(faulted_env->env_page_directory, victim->virtual_address);
-        	//	kfree(victim); 
+        	//	kfree(victim);
         		int frame_suc = alloc_page(faulted_env->env_page_directory, fault_va, PERM_USER|PERM_WRITEABLE|PERM_PRESENT, 0);
         		if (frame_suc == E_NO_MEM){
 					panic("No free frames\n");
@@ -504,7 +511,7 @@ void page_fault_handler(struct Env * faulted_env, uint32 fault_va)
         		LIST_REMOVE(&(faulted_env->page_WS_active_list), activeVictim);
         		LIST_INSERT_HEAD(&(faulted_env->page_WS_second_list), activeVictim);
         		LIST_INSERT_HEAD(&(faulted_env->page_WS_active_list), wsee);
-    		}	
+    		}
     		faulted_env->page_last_WS_element = LIST_LAST(&(faulted_env->page_WS_active_list));
 		}
 	}

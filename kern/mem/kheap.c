@@ -30,7 +30,7 @@ struct FreeBlock free_block_arr[AV_PAGES+1];
 
 struct FreeBlock* get_valid_start(uint32 size) {
 	struct FreeBlock *it, *exact_fit = NULL, *worst_fit = NULL;
-	// [    FREE    ] | BREAK
+
 	LIST_FOREACH(it, &free_block_kernel_list, FreeBlock){
 		if(it->size == size){
 			exact_fit = it;
@@ -266,8 +266,8 @@ void kfree(void* virtual_address)
 		panic("kfree: invalid address");
 	}
 	uint32 pg_ind = get_page_ind(virtual_address);
-	uint32 number_of_pages = size_starts_from_va[pg_ind];
-	if(number_of_pages == 0){
+	int32 number_of_pages = size_starts_from_va[pg_ind];
+	if(number_of_pages == 0 || (number_of_pages != BELONGS_TO_BUDDY && va_int % PAGE_SIZE != 0)){
 		release_kspinlock(&kheap_lock);
 		panic("kfree: this is not start of a block or nothing stored from this va.");
 		return;
