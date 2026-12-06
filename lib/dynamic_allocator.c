@@ -180,8 +180,78 @@ void free_block(void *va)
 //===========================
 void *realloc_block(void* va, uint32 newSize)
 {
-	//TODO: [PROJECT'26.BONUS#1] KERNEL REALLOC - realloc_block
-	//Your code is here
-	//Comment the following line
-	panic("realloc_block() Not implemented yet");
+	if(va == NULL) return alloc_block(newSize);
+	if(newSize == 0){
+		free_block(va);
+		return NULL;
+	}
+
+	uint32 va_int = (uint32)va;
+	if((va_int & (PAGE_SIZE - 1)) < META_DATA_SIZE){
+		panic("realloc_block: invalid address");
+	}
+	uint32 block_addr = va_int - META_DATA_SIZE;
+	struct BlockMetaData* meta = (struct BlockMetaData*)block_addr;
+	uint8 old_lvl = meta->level;
+	if(old_lvl < BUDDY_LOWER_LEVEL || old_lvl > BUDDY_UPPER_LEVEL || meta->is_free == 1 || (block_addr & (BLOCK_SIZE(old_lvl) - 1)) != 0){
+		panic("realloc_block: invalid block");
+	}
+
+	if(newSize > DYN_ALLOC_MAX_BLOCK_SIZE - META_DATA_SIZE) return NULL;
+
+	int32 new_lvl = neraestpoweroftwo(newSize + META_DATA_SIZE);
+	if(new_lvl == -1) return NULL;
+	if(new_lvl == old_lvl) return va;
+
+	if(new_lvl < old_lvl){
+		uint8 cur_lvl = old_lvl;
+		while(cur_lvl > new_lvl){
+			cur_lvl--;
+			struct BlockMetaData* right = (struct BlockMetaData*)(block_addr + BLOCK_SIZE(cur_lvl));
+			right->level = cur_lvl;
+			right->is_free = 1;
+			LIST_INSERT_HEAD(&freeBlockLists[cur_lvl], right);
+		}
+		meta->level = new_lvl;
+		meta->is_free = 0;
+		return va;
+	}
+
+	uint32 old_payload = BLOCK_SIZE(old_lvl) - META_DATA_SIZE;
+	uint32 cur_addr = block_addr;
+	uint8 cur_lvl = old_lvl;
+	while(cur_lvl < new_lvl){
+		uint32 buddy_addr = cur_addr ^ BLOCK_SIZE(cur_lvl);
+		struct BlockMetaData* buddy = (struct BlockMetaData*)buddy_addr;
+		if(buddy->is_free == 1 && buddy->level == cur_lvl){
+			cur_addr = MIN(cur_addr, buddy_addr);
+			cur_lvl++;
+		} else {
+			break;
+		}
+	}
+
+	if(cur_lvl == new_lvl){
+		cur_addr = block_addr;
+		for(uint8 l = old_lvl; l < new_lvl; ++l){
+			uint32 buddy_addr = cur_addr ^ BLOCK_SIZE(l);
+			struct BlockMetaData* buddy = (struct BlockMetaData*)buddy_addr;
+			LIST_REMOVE(&freeBlockLists[l], buddy);
+			cur_addr = MIN(cur_addr, buddy_addr);
+		}
+		void* new_va = (void*)(cur_addr + META_DATA_SIZE);
+		if(new_va != va){
+			memmove(new_va, va, old_payload);
+		}
+		struct BlockMetaData* new_meta = (struct BlockMetaData*)cur_addr;
+		new_meta->level = new_lvl;
+		new_meta->is_free = 0;
+		return new_va;
+	}
+
+	void* new_va = alloc_block(newSize);
+	if(new_va == NULL) return NULL;
+	memcpy(new_va, va, old_payload);
+	free_block(va);
+	return new_va;
 }

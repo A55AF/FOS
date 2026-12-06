@@ -379,10 +379,189 @@ unsigned int kheap_virtual_address(unsigned int physical_address)
 
 //	A call with virtual_address = null is equivalent to kmalloc().
 //	A call with new_size = zero is equivalent to kfree().
+
+
 void *krealloc(void *virtual_address, uint32 new_size)
 {
-	//TODO: [PROJECT'26.BONUS#1] KERNEL REALLOC - krealloc
-	//Your code is here
-	//Comment the following line
-	panic("krealloc() is not implemented yet...!!");
+	if(virtual_address == NULL){
+		return kmalloc(new_size);
+	}
+	if(new_size == 0){
+		kfree(virtual_address);
+		return NULL;
+	}
+
+	bool islocked = holding_kspinlock(&kheap_lock);
+	if(!islocked){
+		acquire_kspinlock(&kheap_lock);
+	}
+
+	uint32 va_int = (uint32)virtual_address;
+	if(va_int < kheapPageAllocStart || va_int >= kheapPageAllocBreak){
+		if(!islocked) release_kspinlock(&kheap_lock);
+		panic("krealloc: invalid address");
+	}
+
+	uint32 pg_ind = get_page_ind(virtual_address);
+	int32 old_info = size_starts_from_va[pg_ind];
+	if(old_info == 0 || (old_info != BELONGS_TO_BUDDY && va_int % PAGE_SIZE != 0)){
+		if(!islocked) release_kspinlock(&kheap_lock);
+		panic("krealloc: invalid address");
+	}
+
+	if(old_info == BELONGS_TO_BUDDY){
+		if((va_int & (PAGE_SIZE - 1)) < META_DATA_SIZE){
+			if(!islocked) release_kspinlock(&kheap_lock);
+			panic("krealloc: invalid address");
+		}
+		uint32 blk_addr = va_int - META_DATA_SIZE;
+		struct BlockMetaData* meta = (struct BlockMetaData*)blk_addr;
+		if(meta->level < BUDDY_LOWER_LEVEL || meta->level > BUDDY_UPPER_LEVEL || meta->is_free == 1 || (blk_addr & (BLOCK_SIZE(meta->level) - 1)) != 0){
+			if(!islocked) release_kspinlock(&kheap_lock);
+			panic("krealloc: invalid address");
+		}
+	}
+
+	if(new_size > KERNEL_HEAP_MAX - KERNEL_HEAP_START){
+		if(!islocked) release_kspinlock(&kheap_lock);
+		return NULL;
+	}
+
+	uint32 max_blk_size = DYN_ALLOC_MAX_BLOCK_SIZE - META_DATA_SIZE;
+
+	if(old_info == BELONGS_TO_BUDDY){
+		if(new_size <= max_blk_size){
+			void* ret = realloc_block(virtual_address, new_size);
+			if(!islocked) release_kspinlock(&kheap_lock);
+			return ret;
+		}
+		uint32 old_payload = get_block_size(virtual_address) - META_DATA_SIZE;
+		void* new_va = kmalloc(new_size);
+		if(new_va != NULL){
+			memcpy(new_va, virtual_address, old_payload);
+			free_block(virtual_address);
+		}
+		if(!islocked) release_kspinlock(&kheap_lock);
+		return new_va;
+	}
+
+	uint32 old_pages = old_info;
+	uint32 old_bytes = old_pages * PAGE_SIZE;
+
+	if(new_size <= max_blk_size){
+		void* new_va = alloc_block(new_size);
+		if(new_va != NULL){
+			memcpy(new_va, virtual_address, new_size);
+			kfree(virtual_address);
+			if(!islocked) release_kspinlock(&kheap_lock);
+			return new_va;
+		}
+		if(old_pages > 1){
+			size_starts_from_va[pg_ind] = 1;
+			uint32 rem_va = va_int + PAGE_SIZE;
+			size_starts_from_va[get_page_ind((void*)rem_va)] = old_pages - 1;
+			kfree((void*)rem_va);
+			new_va = alloc_block(new_size);
+			if(new_va != NULL){
+				memcpy(new_va, virtual_address, new_size);
+				kfree(virtual_address);
+				if(!islocked) release_kspinlock(&kheap_lock);
+				return new_va;
+			}
+		}
+		void* tmp = (void*)(va_int + DYN_ALLOC_MAX_BLOCK_SIZE);
+		memmove(tmp, virtual_address, new_size);
+		size_starts_from_va[pg_ind] = BELONGS_TO_BUDDY;
+		struct BlockMetaData* left = (struct BlockMetaData*)va_int;
+		left->level = BUDDY_UPPER_LEVEL;
+		left->is_free = 1;
+		LIST_INSERT_TAIL(&freeBlockLists[BUDDY_UPPER_LEVEL], left);
+		new_va = alloc_block(new_size);
+		memcpy(new_va, tmp, new_size);
+		struct BlockMetaData* right = (struct BlockMetaData*)(va_int + DYN_ALLOC_MAX_BLOCK_SIZE);
+		right->level = BUDDY_UPPER_LEVEL;
+		right->is_free = 1;
+		LIST_INSERT_TAIL(&freeBlockLists[BUDDY_UPPER_LEVEL], right);
+		if(!islocked) release_kspinlock(&kheap_lock);
+		return new_va;
+	}
+
+	uint32 new_pages = (new_size + PAGE_SIZE - 1) / PAGE_SIZE;
+	uint32 new_bytes = new_pages * PAGE_SIZE;
+
+	if(new_pages == old_pages){
+		if(!islocked) release_kspinlock(&kheap_lock);
+		return virtual_address;
+	}
+
+	if(new_pages < old_pages){
+		size_starts_from_va[pg_ind] = new_pages;
+		uint32 rem_va = va_int + new_bytes;
+		size_starts_from_va[get_page_ind((void*)rem_va)] = old_pages - new_pages;
+		kfree((void*)rem_va);
+		if(!islocked) release_kspinlock(&kheap_lock);
+		return virtual_address;
+	}
+
+	uint32 needed_pages = new_pages - old_pages;
+	uint32 needed_bytes = needed_pages * PAGE_SIZE;
+	uint32 end_va = va_int + old_bytes;
+
+	if(end_va == kheapPageAllocBreak && needed_bytes <= KERNEL_HEAP_MAX - kheapPageAllocBreak){
+		for(uint32 i = 0; i < needed_pages; ++i){
+			int32 alloc_done = alloc_page(ptr_page_directory, end_va + i * PAGE_SIZE, PERM_PRESENT | PERM_WRITEABLE, 0);
+			if(alloc_done != 0){
+				for(uint32 j = 0; j < i; ++j){
+					unmap_frame(ptr_page_directory, end_va + j * PAGE_SIZE);
+				}
+				if(!islocked) release_kspinlock(&kheap_lock);
+				return NULL;
+			}
+		}
+		kheapPageAllocBreak += needed_bytes;
+		size_starts_from_va[pg_ind] = new_pages;
+		if(!islocked) release_kspinlock(&kheap_lock);
+		return virtual_address;
+	}
+
+	struct FreeBlock *it = NULL, *next = NULL;
+	LIST_FOREACH(it, &free_block_kernel_list, FreeBlock){
+		if(it->start == end_va){
+			next = it;
+			break;
+		}
+	}
+
+	if(next != NULL && next->size >= needed_bytes){
+		for(uint32 i = 0; i < needed_pages; ++i){
+			int32 alloc_done = alloc_page(ptr_page_directory, end_va + i * PAGE_SIZE, PERM_PRESENT | PERM_WRITEABLE, 0);
+			if(alloc_done != 0){
+				for(uint32 j = 0; j < i; ++j){
+					unmap_frame(ptr_page_directory, end_va + j * PAGE_SIZE);
+				}
+				if(!islocked) release_kspinlock(&kheap_lock);
+				return NULL;
+			}
+		}
+		uint32 rem_size = next->size - needed_bytes;
+		LIST_REMOVE(&free_block_kernel_list, next);
+		if(rem_size > 0){
+			uint32 rem_start = end_va + needed_bytes;
+			struct FreeBlock *rem = &free_block_arr[get_page_ind((void*)rem_start)];
+			rem->start = rem_start;
+			rem->size = rem_size;
+			LIST_INSERT_HEAD(&free_block_kernel_list, rem);
+		}
+		size_starts_from_va[pg_ind] = new_pages;
+		if(!islocked) release_kspinlock(&kheap_lock);
+		return virtual_address;
+	}
+
+	void* new_va = kmalloc(new_size);
+	if(new_va != NULL){
+		memcpy(new_va, virtual_address, old_bytes);
+		kfree(virtual_address);
+	}
+	if(!islocked) release_kspinlock(&kheap_lock);
+	return new_va;
 }
