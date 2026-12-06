@@ -74,8 +74,7 @@ int ipc_broadcast(uint32 destMailboxHandle, struct Message *msg)
 	//Your code is here
 	if(msg == NULL) goto ERROR;
 	if(msg->length > MSG_MAX_SIZE) goto ERROR;
-	int32 proc_id = sys_getenvid();
-	if(msg->senderID != proc_id) goto ERROR;
+	if(msg->senderID != (uint32)myEnv->env_id) goto ERROR;
 	if(msg->receiverID != UINT_MAX) goto ERROR;
 
 	int32 exit_code = sys_ipc_broadcast(destMailboxHandle,msg);
