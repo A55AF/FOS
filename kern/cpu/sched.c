@@ -369,7 +369,8 @@ struct Env* fos_scheduler_MLFQ()
 			 if(quantums[lvl] == 0){
 				 cur_env->donebefore = 0;
 				 cur_env->lsttime = curtime;
-				 LIST_INSERT_TAIL(&ProcessQueues.env_ready_queues[lvl], cur_env);
+				 return cur_env;
+				// LIST_INSERT_TAIL(&ProcessQueues.env_ready_queues[lvl], cur_env);
 			 }else{
              if(cur_env->donebefore){
             	 lvl++;
