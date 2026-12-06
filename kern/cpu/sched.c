@@ -243,26 +243,28 @@ void sched_init_MLFQ(uint8 numOfLevels, uint8 *quantumOfEachLevel, uint32 starvT
 	    if(numOfLevels == 0){
 	    	panic("levels is 0");
 	    }
-		num_of_ready_queues = numOfLevels;
+	    if(quantumOfEachLevel == NULL){
+	    	panic("null eh ya 7abibi");
+	    }
 		acquire_kspinlock(&(ProcessQueues.qlock));
+		num_of_ready_queues = numOfLevels;
 	//	cprintf("acqauire fe init\n");
-		ProcessQueues.env_ready_queues = NULL;
-	    quantums = NULL;
+	//	ProcessQueues.env_ready_queues = NULL;
+	  //  quantums = NULL;
 	    uint32 queus_sz = sizeof(struct Env_Queue) * numOfLevels;
 		uint32 quant_sz = sizeof(uint8) * numOfLevels;
 	    ProcessQueues.env_ready_queues = kmalloc(queus_sz);
 	    quantums = kmalloc(quant_sz);
 	    if (ProcessQueues.env_ready_queues == NULL || quantums == NULL){
 	    	num_of_ready_queues = 0;
+
+			release_kspinlock(&(ProcessQueues.qlock));
 			   panic("no space to init MLFQ");
 	    }
 	    for(int i = 0;i<numOfLevels;i++){
 			  init_queue(&ProcessQueues.env_ready_queues[i]);
 			  uint8 temp = quantumOfEachLevel[i];
-
-			  if( quantumOfEachLevel[i] == 0){
-				  temp = 0;
-			  }
+			  if(quantumOfEachLevel[i] == 0)  temp = 0;
 			    quantums[i] =  temp;
 		}
 		release_kspinlock(&(ProcessQueues.qlock));
@@ -341,7 +343,7 @@ struct Env* fos_scheduler_RR()
 	cpuclk_set_counter(quantums[0]);
 	return next_env;
 }
-
+uint32 lim =1<<(sizeof(uint8)*8);
 //=========================
 // [8] MLFQ Scheduler:
 //=========================
@@ -360,15 +362,15 @@ struct Env* fos_scheduler_MLFQ()
     //panic("fos_scheduler_MLFQ() is not implemented yet...!!");
 
 	struct Env *cur_env = get_cpu_proc();
-	uint32 curtime = (uint32)read_tsc();
+	uint64 curtime = read_tsc();
 	if(cur_env != NULL){
 		if(cur_env->env_status == ENV_READY){
 			 int lvl = cur_env->priority;
 			 if(quantums[lvl] == 0){
-				 cur_env->donebefore = 1;
+				 cur_env->donebefore = 0;
 				 cur_env->lsttime = curtime;
-				 return cur_env;
-			 }
+				 LIST_INSERT_TAIL(&ProcessQueues.env_ready_queues[lvl], cur_env);
+			 }else{
              if(cur_env->donebefore){
             	 lvl++;
             	 if(lvl >= num_of_ready_queues){
@@ -379,6 +381,12 @@ struct Env* fos_scheduler_MLFQ()
              cur_env->priority = lvl;
              cur_env->lsttime = curtime;
              enqueue(&ProcessQueues.env_ready_queues[lvl], cur_env);
+			 }
+		}else if(cur_env->env_status == ENV_BLOCKED){
+			cur_env->donebefore = 0;
+				cur_env->lsttime = curtime;
+				cur_env->priority = 0;
+				//enqueue(&ProcessQueues.env_ready_queues[0], cur_env);
 		}
 	}
 	struct Env *nxt_env = NULL;
@@ -390,8 +398,9 @@ struct Env* fos_scheduler_MLFQ()
 	}
 	if(nxt_env != NULL){
 		nxt_env->donebefore = 1;
-		if(quantums[nxt_env->priority])
-		cpuclk_set_counter(quantums[nxt_env->priority]);
+		uint8 temp = 255;
+		if(quantums[nxt_env->priority])temp = quantums[nxt_env->priority];
+		cpuclk_set_counter(temp);
 	}
 	return nxt_env;
 
@@ -435,13 +444,14 @@ void clock_interrupt_handler(struct Trapframe* tf)
 		//Comment the following line
 
 	    acquire_kspinlock(&ProcessQueues.qlock);
-	    uint32 time = read_tsc();
+	    uint64 time = read_tsc();
 	    for(int lvl = num_of_ready_queues - 1;lvl > 0;lvl--){
 	    	// to try we can take list first to get first one not starv yet break
 	    	// cause itis sorted on time
+/*
             struct Env *it = dequeue(&ProcessQueues.env_ready_queues[lvl]);
             while(it != NULL){
-            	uint32 spent = time - it->lsttime;
+            	uint64 spent = time - it->lsttime;
             	if(spent < ProcessQueues.starv_thershold){
             		LIST_INSERT_TAIL(&ProcessQueues.env_ready_queues[lvl], it);
             		break;
@@ -450,18 +460,20 @@ void clock_interrupt_handler(struct Trapframe* tf)
               enqueue(&ProcessQueues.env_ready_queues[lvl - 1],it);
               it = dequeue(&ProcessQueues.env_ready_queues[lvl]);
             }
+*/
 
-	    	/*struct Env *it = LIST_FIRST(&ProcessQueues.env_ready_queues[lvl]);
+	    	struct Env *it = LIST_FIRST(&ProcessQueues.env_ready_queues[lvl]);
 	    	while(it != NULL){
 	    		struct Env *nxt = LIST_NEXT(it);
-	    		uint32 spent = time - it->lsttime;
+	    		uint64 spent = time - it->lsttime;
 	    		if(spent >= ProcessQueues.starv_thershold){
 	    			LIST_REMOVE(&ProcessQueues.env_ready_queues[lvl],it);
 	    			it->priority = lvl - 1,it->lsttime = time;
 	    			enqueue(&ProcessQueues.env_ready_queues[lvl - 1],it);
 	    		}
-	    		it = nxt;*/
+	    		it = nxt;
  	    }
+	    }
 
 
 	    release_kspinlock(&ProcessQueues.qlock);

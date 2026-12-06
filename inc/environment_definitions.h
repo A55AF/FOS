@@ -137,7 +137,7 @@ struct Context {
 };
 struct Env {
 	// MLFQ
-	 uint32 lsttime;
+	 uint64 lsttime;
 	 uint8 donebefore;
 	//==================
 	/*GENERAL INFO...*/
