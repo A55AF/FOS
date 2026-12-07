@@ -64,12 +64,13 @@ void copy_message(struct Message * src, struct Message * dest){
 	dest->receiverID = src->receiverID;
 	dest->senderID = src->senderID;
 	dest->length = 0;
-	memset(dest->data, 0, sizeof(dest->data));
 	if(dest->type == MSG_DATA){
 		dest->length = src->length;
 		for(int i=0; i<dest->length; i++){
 			dest->data[i] = src->data[i];
 		}
+	}else {
+		memset(dest->data, 0, sizeof(dest->data));
 	}
 }
 

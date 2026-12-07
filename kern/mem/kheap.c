@@ -27,22 +27,22 @@ struct FreeBlockList free_block_kernel_list;
 int32 size_starts_from_va[AV_PAGES + 1];
 struct FreeBlock free_block_arr[AV_PAGES+1];
 
+// we can use same array for l and r
+//struct FreeBlock *free_block_arr_end[AV_PAGES + 1];
+
 
 struct FreeBlock* get_valid_start(uint32 size) {
 	struct FreeBlock *it, *exact_fit = NULL, *worst_fit = NULL;
 
 	LIST_FOREACH(it, &free_block_kernel_list, FreeBlock){
 		if(it->size == size){
-			exact_fit = it;
+			return it;
 		}
 		if(worst_fit == NULL || worst_fit->size < it->size){
 			worst_fit = it;
 		}
 	}
 
-	if(exact_fit != NULL) {
-		return exact_fit;
-	}
 	if(worst_fit != NULL && worst_fit->size >= size){
 		return worst_fit;
 	}
@@ -89,6 +89,20 @@ void kheap_init()
 
 int32 get_page_ind(void* va){
 	return (ROUNDDOWN((uint32) va, PAGE_SIZE) - KERNEL_HEAP_START) / PAGE_SIZE;
+}
+
+void set_free_block_boundaries(struct FreeBlock *fb){
+	uint32 start_ind = get_page_ind((void*)fb->start);
+	uint32 end_ind = start_ind + (fb->size / PAGE_SIZE) - 1;
+	free_block_arr[end_ind].start = fb->start;
+}
+
+void clear_free_block_boundaries(struct FreeBlock *fb){
+	uint32 start_ind = get_page_ind((void*)fb->start);
+	uint32 end_ind = start_ind + (fb->size / PAGE_SIZE) - 1;
+	free_block_arr[end_ind].start = 0;
+	fb->start = 0;
+	fb->size = 0;
 }
 
 void* create_buddy_space()
@@ -188,8 +202,12 @@ void* kmalloc(unsigned int size)
 				uint32 current_va = start + page_index * PAGE_SIZE;
 				int32 alloc_done = alloc_page(ptr_page_directory, current_va, PERM_PRESENT | PERM_WRITEABLE, 0);
 				if(alloc_done != 0){
-					release_kspinlock(&kheap_lock);
-					panic("Could not allocate the page");
+					for(uint32 j = 0; j < page_index; ++j){
+						unmap_frame(ptr_page_directory, start + j * PAGE_SIZE);
+					}
+					kheapPageAllocBreak = start;
+					if(!islocked) release_kspinlock(&kheap_lock);
+					return NULL;
 				}
 //				uint32 *pg_table = NULL;
 //				struct FrameInfo *frame_info = get_frame_info(ptr_page_directory, current_va, &pg_table);
@@ -211,8 +229,11 @@ void* kmalloc(unsigned int size)
 				uint32 current_va = start + page_index * PAGE_SIZE;
 				int32 alloc_done = alloc_page(ptr_page_directory, current_va, PERM_PRESENT | PERM_WRITEABLE, 0);
 				if(alloc_done != 0){
-					release_kspinlock(&kheap_lock);
-					panic("Could not allocate the page");
+					for(uint32 j = 0; j < page_index; ++j){
+						unmap_frame(ptr_page_directory, start + j * PAGE_SIZE);
+					}
+					if(!islocked) release_kspinlock(&kheap_lock);
+					return NULL;
 				}
 //				uint32 *pg_table = NULL;
 //				struct FrameInfo *frame_info = get_frame_info(ptr_page_directory, current_va, &pg_table);
@@ -223,12 +244,14 @@ void* kmalloc(unsigned int size)
 			int32 newStart = start + number_of_bytes;
 			int32 newSize = free_group->size - number_of_bytes;
 
+			clear_free_block_boundaries(free_group);
 			LIST_REMOVE(&free_block_kernel_list, free_group);
 			if(newSize > 0){
 			    struct FreeBlock *rem = &free_block_arr[get_page_ind((void*)newStart)];
 			    rem->start = newStart;
 			    rem->size = newSize;
 			    LIST_INSERT_HEAD(&free_block_kernel_list, rem);
+			    set_free_block_boundaries(rem);
 			}
 
 			uint32 pg_ind = get_page_ind((void*)start);
@@ -242,7 +265,7 @@ void* kmalloc(unsigned int size)
 			panic("fi 7aga 8alt, kernel kmalloc");
 		}
 
-	//kpanic_into_prompt("kmalloc() is not implemented yet...!!");
+	// panic_into_prompt("kmalloc() is not implemented yet...!!");
 
 	/*EFFICIENT IMPLEMENTATION ~O(#FREE BLOCKS + #ALLOCATED PAGES) IS REQUIRED */
 
@@ -304,14 +327,20 @@ void kfree(void* virtual_address)
 
 	// merge with before or after free blocks
 
-	struct FreeBlock *it = NULL, *prev = NULL, *next = NULL;
-			LIST_FOREACH(it, &free_block_kernel_list, FreeBlock) {
-				if (it->start + it->size == va_int) {
-					prev = it;
-				} else if(va_int + number_of_pages * PAGE_SIZE == it->start){
-					next = it;
-				}
-			}
+//	struct FreeBlock *it = NULL, *prev = NULL, *next = NULL;
+//			LIST_FOREACH(it, &free_block_kernel_list, FreeBlock) {
+//				if (it->start + it->size == va_int) {
+//					prev = it;
+//				} else if(va_int + number_of_pages * PAGE_SIZE == it->start){
+//					next = it;
+//				}
+//				if(prev != NULL && next != NULL){
+//					break;
+//				}
+//			}
+	struct FreeBlock *prev = (pg_ind > 0 && free_block_arr[pg_ind - 1].start != 0) ? &free_block_arr[get_page_ind((void*)free_block_arr[pg_ind - 1].start)] : NULL;
+	uint32 end_pg_ind = pg_ind + number_of_pages;
+	struct FreeBlock *next = (end_pg_ind < AV_PAGES && free_block_arr[end_pg_ind].size > 0) ? &free_block_arr[end_pg_ind] : NULL;
 
 
 	uint32 cur_start = va_int;
@@ -320,10 +349,12 @@ void kfree(void* virtual_address)
 		// needs merge with the one before it
 		cur_start = prev->start;
 		cur_size += prev->size;
+		clear_free_block_boundaries(prev);
 		LIST_REMOVE(&free_block_kernel_list, prev);
 	}
 	if(next != NULL){
 		cur_size += next->size;
+		clear_free_block_boundaries(next);
 		LIST_REMOVE(&free_block_kernel_list, next);
 	}
 
@@ -338,11 +369,30 @@ void kfree(void* virtual_address)
 	cur->size = cur_size;
 	cur->start = cur_start;
 	LIST_INSERT_HEAD(&free_block_kernel_list, cur);
+	set_free_block_boundaries(cur);
+//	if(prev == NULL){
+//		if(next == NULL){
+//				struct FreeBlock *cur = &free_block_arr[get_page_ind((void*)cur_start)];
+//				cur->size = cur_size;
+//				cur->start = cur_start;
+//				LIST_INSERT_HEAD(&free_block_kernel_list, cur);
+//		}else{
+//			next->size += cur_size;
+//			next->start = cur_start;
+//		}
+//	}else {
+//		if(next == NULL){
+//			prev->size += cur_size;
+//		}else{
+//			prev->size =+ cur_size + next->size;
+//			LIST_REMOVE(&free_block_kernel_list, next);
+//		}
+//	}
 	if(!islocked)release_kspinlock(&kheap_lock);
 	//	release_sleeplock(&KHEAP_SLEEP_LOCK);
 	return;
 
-
+	// what about O(#FREED PAGES) only :)
 	/*EFFICIENT IMPLEMENTATION ~O(#FREE BLOCKS + #FREED PAGES) IS REQUIRED */
 
 }
@@ -524,13 +574,15 @@ void *krealloc(void *virtual_address, uint32 new_size)
 		return virtual_address;
 	}
 
-	struct FreeBlock *it = NULL, *next = NULL;
-	LIST_FOREACH(it, &free_block_kernel_list, FreeBlock){
-		if(it->start == end_va){
-			next = it;
-			break;
-		}
-	}
+//	struct FreeBlock *it = NULL, *next = NULL;
+//	LIST_FOREACH(it, &free_block_kernel_list, FreeBlock){
+//		if(it->start == end_va){
+//			next = it;
+//			break;
+//		}
+//	}
+	uint32 end_pg_ind = get_page_ind((void*)end_va);
+	struct FreeBlock *next = (end_va < kheapPageAllocBreak && free_block_arr[end_pg_ind].size > 0) ? &free_block_arr[end_pg_ind] : NULL;
 
 	if(next != NULL && next->size >= needed_bytes){
 		for(uint32 i = 0; i < needed_pages; ++i){
@@ -544,6 +596,7 @@ void *krealloc(void *virtual_address, uint32 new_size)
 			}
 		}
 		uint32 rem_size = next->size - needed_bytes;
+		clear_free_block_boundaries(next);
 		LIST_REMOVE(&free_block_kernel_list, next);
 		if(rem_size > 0){
 			uint32 rem_start = end_va + needed_bytes;
@@ -551,6 +604,7 @@ void *krealloc(void *virtual_address, uint32 new_size)
 			rem->start = rem_start;
 			rem->size = rem_size;
 			LIST_INSERT_HEAD(&free_block_kernel_list, rem);
+			set_free_block_boundaries(rem);
 		}
 		size_starts_from_va[pg_ind] = new_pages;
 		if(!islocked) release_kspinlock(&kheap_lock);
