@@ -149,21 +149,22 @@ int ipc_delete_env_mailbox(struct Env *e)
 	}
 
 
-	acquire_kspinlock(&ProcessQueues.qlock);
+	bool qlock_held = holding_kspinlock(&ProcessQueues.qlock);
+	if(!qlock_held) acquire_kspinlock(&ProcessQueues.qlock);
 	int blocked_cnt = queue_size(&(mb->blockedSenders.queue));
-	release_kspinlock(&ProcessQueues.qlock);
+	if(!qlock_held) release_kspinlock(&ProcessQueues.qlock);
 
 	if(blocked_cnt){
 		struct Env **blocked_senders = (struct Env **)kmalloc(blocked_cnt * sizeof(struct Env *));
 		if(blocked_senders != NULL){
-			acquire_kspinlock(&ProcessQueues.qlock);
+			if(!qlock_held) acquire_kspinlock(&ProcessQueues.qlock);
 			int j=0;
 			struct Env *s = NULL;
 			LIST_FOREACH(s, &(mb->blockedSenders.queue), Env){
 				if(j<blocked_cnt)
 					blocked_senders[j++] = s;
 			}
-			release_kspinlock(&ProcessQueues.qlock);
+			if(!qlock_held) release_kspinlock(&ProcessQueues.qlock);
 			for(int i=0; i<j; i++){
 				struct Env * s = blocked_senders[i];
 				if(s == NULL)continue;

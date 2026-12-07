@@ -480,22 +480,77 @@ void env_free(struct Env *e)
 	{
 		//Your code is here
 		//Comment the following line
-		panic("env_free() is not implemented yet...!!");
+//		panic("env_free() is not implemented yet...!!");
+		pushcli();
+		bool is_cur_env = (e == get_cpu_proc());
+		if (is_cur_env || rcr3() == e->env_cr3)
+			switchkvm();
+
+		ipc_delete_env_mailbox(e);
+
+		while (!LIST_EMPTY(&(e->page_WS_active_list))){
+			struct WorkingSetElement *element = LIST_FIRST(&(e->page_WS_active_list));
+			unmap_frame(e->env_page_directory, element->virtual_address);
+			LIST_REMOVE(&(e->page_WS_active_list), element);
+			kfree(element);
+		}
+		e->page_last_WS_element = NULL;
+
+		while (!LIST_EMPTY(&(e->page_WS_second_list))){
+			struct WorkingSetElement *element = LIST_FIRST(&(e->page_WS_second_list));
+			unmap_frame(e->env_page_directory, element->virtual_address);
+			LIST_REMOVE(&(e->page_WS_second_list), element);
+			kfree(element);
+		}
+		while (!LIST_EMPTY(&(e->referenceStreamList))){
+			struct PageRefElement *element = LIST_FIRST(&(e->referenceStreamList));
+			LIST_REMOVE(&(e->referenceStreamList), element);
+			kfree(element);
+		}
+
+		if (e->env_page_directory != NULL){
+			for (uint32 i = 0; i < PDX(USER_TOP); i++){
+				if (e->env_page_directory[i] & PERM_PRESENT){
+					uint32 pa = EXTRACT_ADDRESS(e->env_page_directory[i]);
+					uint32 *ptr_page_table = (uint32 *)kheap_virtual_address(pa);
+					if (ptr_page_table != NULL){
+						kfree(ptr_page_table);
+					}
+				}
+			}
+			// free the page directory itself
+			kfree(e->env_page_directory);
+		}
+		if (e->disk_env_pgdir != NULL){
+			pf_free_env(e);
+		}
+		if(e->prepagedVAs != NULL){
+			kfree(e->prepagedVAs);
+		}
+		// mark it to call delete user kern stack later in sched
+		e->env_status = ENV_KILLED;
+		if(!is_cur_env){
+			delete_user_kern_stack(e);
+			free_environment(e);
+		}
+		popcli();
 	}
 
 	// [*] remove the array of prepaged VAs
 	/*(ALREADY DONE for you)*/
-	kfree(e->prepagedVAs);
+//	kfree(e->prepagedVAs);
 
 	// [*] remove this program from the page file
 	/*(ALREADY DONE for you)*/
-	pf_free_env(e); /*(ALREADY DONE for you)*/ // (removes all of the program pages from the page file)
+//	pf_free_env(e); /*(ALREADY DONE for you)*/ // (removes all of the program pages from the page file)
 	/*========================*/
 
 	// [*] free the environment (return it back to the free environment list)
 	/*(ALREADY DONE for you)*/
-	free_environment(e); /*(ALREADY DONE for you)*/ // (frees the environment (returns it back to the free environment list))
+//	free_environment(e); /*(ALREADY DONE for you)*/ // (frees the environment (returns it back to the free environment list))
 	/*========================*/
+
+
 }
 
 //============================
@@ -948,8 +1003,9 @@ void delete_user_kern_stack(struct Env* e)
 	//TODO: [PROJECT'26.BONUS#3] EXIT #1 - [2] delete_user_kern_stack
 	//TODO: [PROJECT'26.BONUS#4] EXIT #2 - [2] delete_user_kern_stack
 	// Write your code here, remove the panic and write your code
-	panic("delete_user_kern_stack() is not implemented yet...!!");
-
+//	panic("delete_user_kern_stack() is not implemented yet...!!");
+	unmap_frame(ptr_page_directory, (uint32)e->kstack);
+	kfree(e->kstack);
 	//Delete the allocated space for the user kernel stack of this process "e"
 	//remember to delete the bottom GUARD PAGE (i.e. not mapped)
 	//NEED TO FIND THE CORRECT PLACE TO CALL IT!

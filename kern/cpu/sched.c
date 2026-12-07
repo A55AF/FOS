@@ -13,7 +13,6 @@
 #include <kern/cpu/lapic.h>
 #include <kern/conc/bigkernellock.h>
 
-
 uint32 isSchedMethodRR(){return (scheduler_method == SCH_RR);}
 uint32 isSchedMethodMLFQ(){return (scheduler_method == SCH_MLFQ); }
 uint32 isSchedMethodBSD(){return(scheduler_method == SCH_BSD); }
@@ -120,6 +119,11 @@ fos_scheduler(void)
 					switchkvm();
 					struct Env* __e__ = c->proc;
 					set_cpu_proc(NULL);
+
+					if(status == ENV_KILLED){
+						delete_user_kern_stack(__e__);
+						free_environment(__e__);
+					}
 				}
 			}
 		} while(next_env);
