@@ -173,7 +173,7 @@ void  delete_buddy_space(void *va)
 
 
 
-static int32 kheap_map_range(uint32 start, uint32 number_of_pages) {
+int32 kheap_map_range(uint32 start, uint32 number_of_pages) {
 	bool mfl_locked = holding_kspinlock(&MemFrameLists.mfllock);
 	if(!mfl_locked) acquire_kspinlock(&MemFrameLists.mfllock);
 
@@ -186,7 +186,7 @@ static int32 kheap_map_range(uint32 start, uint32 number_of_pages) {
 		if(ptr_fi == NULL){
 			// back already mapped pages
 			for(uint32 j = 0; j < page_index; ++j){
-				unmap_frame(ptr_page_directory, start + (j << PGSHIFT));
+				unmap_frame(ptr_page_directory, start + j * PAGE_SIZE);
 			}
 			if(!mfl_locked) release_kspinlock(&MemFrameLists.mfllock);
 			return E_NO_MEM;
@@ -203,7 +203,7 @@ static int32 kheap_map_range(uint32 start, uint32 number_of_pages) {
 	return 0;
 }
 
-static void kheap_unmap_range(uint32 start, uint32 number_of_pages) {
+void kheap_unmap_range(uint32 start, uint32 number_of_pages) {
 	bool mfl_locked = holding_kspinlock(&MemFrameLists.mfllock);
 	if(!mfl_locked) acquire_kspinlock(&MemFrameLists.mfllock);
 

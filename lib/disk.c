@@ -10,6 +10,7 @@
 #include <kern/trap/trap.h>
 #include <kern/proc/user_environment.h>
 #include <kern/cpu/cpu.h>
+#include <kern/cpu/picirq.h>
 
 #define IDE_BSY		0x80
 #define IDE_DRDY	0x40
