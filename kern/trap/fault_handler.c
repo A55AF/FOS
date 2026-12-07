@@ -192,8 +192,6 @@ void fault_handler(struct Trapframe *tf)
 				env_exit() ;
 			}
 
-			// TO BE REVIEWD - ebrahim edited this
-			// the old condition misses the read only pages and present pages that doesn't have perm user
 //			if(!(perms andwise PERM_WRITEABLE) aand (perms andwise PERM_PRESENT)){
 
 			uint32 pde = faulted_env->env_page_directory[PDX(fault_va)];
