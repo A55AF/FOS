@@ -169,6 +169,9 @@ void free(void* virtual_address)
 		return ;
 	}
 
+	if (va_int % PAGE_SIZE != 0)
+		panic("free (user heap): expected the start of a page allocation");
+
 	struct FreeBlock *it = NULL, *prev = NULL, *next = NULL;
 	LIST_FOREACH(it, &free_block_user_list, FreeBlock) {
 		if (it->start + it->size == va_int) {

@@ -165,10 +165,10 @@ void* sys_sbrk(int numOfPages)
 //=====================================
 void allocate_user_mem(struct Env* e, uint32 virtual_address, uint32 size)
 {
-	if(virtual_address % PAGE_SIZE != 0){
-		// i dont know what to do
-		panic("allocate_user_mem (chunk_operations.c): Virtual address is not multiple of PAGE_SIZE");
-		return ;
+	if (virtual_address % PAGE_SIZE != 0 || virtual_address < USER_HEAP_START ||
+	    virtual_address >= USER_HEAP_MAX || size > USER_HEAP_MAX - virtual_address) {
+		env_exit();
+		return;
 	}
 	size = ROUNDUP(size, PAGE_SIZE);
 	uint32 number_of_pages = size / PAGE_SIZE;
@@ -177,7 +177,7 @@ void allocate_user_mem(struct Env* e, uint32 virtual_address, uint32 size)
 		uint32 cur_va = virtual_address + i * PAGE_SIZE;
 		uint32 *pg_table = NULL;
 		if(get_page_table(e->env_page_directory, cur_va, &pg_table) == TABLE_IN_MEMORY){
-			pt_set_page_permissions(e->env_page_directory, cur_va, PERM_UHPAGE, PERM_PRESENT);
+			pt_set_page_permissions(e->env_page_directory, cur_va, PERM_UHPAGE, 0);
 		}
 		else {
 			pg_table = create_page_table(e->env_page_directory, cur_va);
@@ -185,7 +185,7 @@ void allocate_user_mem(struct Env* e, uint32 virtual_address, uint32 size)
 				panic("allocate_user_mem (chunk_operations.c): Cant make new page table");
 				return ;
 			}
-			pt_set_page_permissions(e->env_page_directory, cur_va, PERM_UHPAGE, PERM_PRESENT);
+			pt_set_page_permissions(e->env_page_directory, cur_va, PERM_UHPAGE, 0);
 		}
 	}
 }
@@ -195,10 +195,10 @@ void allocate_user_mem(struct Env* e, uint32 virtual_address, uint32 size)
 //=====================================
 void free_user_mem(struct Env* e, uint32 virtual_address, uint32 size)
 {
-	if(virtual_address % PAGE_SIZE != 0){
-		// i dont know what to do
-		panic("allocate_user_mem (chunk_operations.c): Virtual address is not multiple of PAGE_SIZE");
-		return ;
+	if (virtual_address % PAGE_SIZE != 0 || virtual_address < USER_HEAP_START ||
+	    virtual_address >= USER_HEAP_MAX || size > USER_HEAP_MAX - virtual_address) {
+		env_exit();
+		return;
 	}
 	size = ROUNDUP(size, PAGE_SIZE);
 	uint32 number_of_pages = size / PAGE_SIZE;
@@ -225,6 +225,7 @@ void free_user_mem(struct Env* e, uint32 virtual_address, uint32 size)
 //		}
 	}
 }
+
 
 //=====================================
 // 4) FREE USER MEMORY (BUFFERING):
