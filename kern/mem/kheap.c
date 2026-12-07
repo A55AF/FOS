@@ -107,6 +107,7 @@ int32 get_page_ind(void* va){
 	return (ROUNDDOWN((uint32) va, PAGE_SIZE) - KERNEL_HEAP_START) / PAGE_SIZE;
 }
 
+// those used in kfree optimization
 void set_free_block_boundaries(struct FreeBlock *fb){
 	uint32 start_ind = get_page_ind((void*)fb->start);
 	uint32 end_ind = start_ind + (fb->size / PAGE_SIZE) - 1;
@@ -176,15 +177,14 @@ static int32 kheap_map_range(uint32 start, uint32 number_of_pages) {
 	bool mfl_locked = holding_kspinlock(&MemFrameLists.mfllock);
 	if(!mfl_locked) acquire_kspinlock(&MemFrameLists.mfllock);
 
-	uint32 *ptr_page_table = NULL;
+	uint32 *ptr_page_table = NULL, current_va = start;
 	for(uint32 page_index = 0; page_index < number_of_pages; ++page_index){
-		uint32 current_va = start + (page_index << PGSHIFT);
 		if(page_index == 0 || PTX(current_va) == 0){
 			get_page_table(ptr_page_directory, current_va, &ptr_page_table);
 		}
 		struct FrameInfo *ptr_fi = LIST_FIRST(&MemFrameLists.free_frame_list);
 		if(ptr_fi == NULL){
-			// Roll back already-mapped pages
+			// back already mapped pages
 			for(uint32 j = 0; j < page_index; ++j){
 				unmap_frame(ptr_page_directory, start + (j << PGSHIFT));
 			}
@@ -194,10 +194,9 @@ static int32 kheap_map_range(uint32 start, uint32 number_of_pages) {
 		LIST_REMOVE(&MemFrameLists.free_frame_list, ptr_fi);
 		ptr_fi->references = 1;
 		ptr_fi->virtualAddress = current_va;
-		uint32 pa = to_physical_address(ptr_fi);
-		uint32 ptx = PTX(current_va);
-		uint32 avail = ptr_page_table[ptx] & PERM_AVAILABLE;
-		ptr_page_table[ptx] = CONSTRUCT_ENTRY(pa, avail | PERM_PRESENT | PERM_WRITEABLE);
+		uint32 avail = ptr_page_table[PTX(current_va)] & PERM_AVAILABLE;
+		ptr_page_table[PTX(current_va)] = CONSTRUCT_ENTRY(to_physical_address(ptr_fi), avail | PERM_PRESENT | PERM_WRITEABLE);
+		current_va += PAGE_SIZE;
 	}
 
 	if(!mfl_locked) release_kspinlock(&MemFrameLists.mfllock);
@@ -208,23 +207,22 @@ static void kheap_unmap_range(uint32 start, uint32 number_of_pages) {
 	bool mfl_locked = holding_kspinlock(&MemFrameLists.mfllock);
 	if(!mfl_locked) acquire_kspinlock(&MemFrameLists.mfllock);
 
-	uint32 *ptr_page_table = NULL;
+	uint32 *ptr_page_table = NULL, current_va = start;
 	for(uint32 page_index = 0; page_index < number_of_pages; ++page_index){
-		uint32 current_va = start + (page_index << PGSHIFT);
 		if(page_index == 0 || PTX(current_va) == 0){
 			get_page_table(ptr_page_directory, current_va, &ptr_page_table);
 		}
-		uint32 ptx = PTX(current_va);
-		uint32 pte = ptr_page_table[ptx];
+		uint32 pte = ptr_page_table[PTX(current_va)];
 		if(pte & PERM_PRESENT){
 			struct FrameInfo *ptr_fi = to_frame_info(EXTRACT_ADDRESS(pte));
 			if(--(ptr_fi->references) == 0){
 				initialize_frame_info(ptr_fi);
 				LIST_INSERT_HEAD(&MemFrameLists.free_frame_list, ptr_fi);
 			}
-			ptr_page_table[ptx] = pte & PERM_AVAILABLE;
+			ptr_page_table[PTX(current_va)] = pte & PERM_AVAILABLE;
 			tlb_invalidate(ptr_page_directory, (void*)current_va);
 		}
+		current_va += PAGE_SIZE;
 	}
 
 	if(!mfl_locked) release_kspinlock(&MemFrameLists.mfllock);
