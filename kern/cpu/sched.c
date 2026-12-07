@@ -383,12 +383,14 @@ struct Env* fos_scheduler_MLFQ()
              cur_env->lsttime = curtime;
              enqueue(&ProcessQueues.env_ready_queues[lvl], cur_env);
 			 }
-		}else if(cur_env->env_status == ENV_BLOCKED){
-			cur_env->donebefore = 0;
-				cur_env->lsttime = curtime;
-				cur_env->priority = 0;
-				//enqueue(&ProcessQueues.env_ready_queues[0], cur_env);
 		}
+		// shouldn't reach here
+//		else if(cur_env->env_status == ENV_BLOCKED){
+//			cur_env->donebefore = 0;
+//				cur_env->lsttime = curtime;
+//				cur_env->priority = 0;
+//				//enqueue(&ProcessQueues.env_ready_queues[0], cur_env);
+//		}
 	}
 	struct Env *nxt_env = NULL;
 	for(int lvl = 0;lvl < num_of_ready_queues;lvl++){
