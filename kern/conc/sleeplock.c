@@ -64,9 +64,11 @@ void release_sleeplock(struct sleeplock *lk)
 	//TODO: [PROJECT'26.GM#4] BLOCKING - [17] SleepLock release_sleeplock
 	//Your code is here
 	acquire_kspinlock(&lk->lk);
-	wakeup_all(&lk->chan);
 	lk->pid = 0;
 	lk->locked = 0;
+	if(!LIST_EMPTY(&(lk->chan.queue))) {
+		wakeup_all(&lk->chan);
+	}
 	release_kspinlock(&lk->lk);
 	//Comment the following line
 	// panic("release_sleeplock() is not implemented yet...!!");

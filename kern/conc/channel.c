@@ -43,12 +43,14 @@ void sleep(struct Channel *chan, struct kspinlock* lk)
 	if(lk == NULL) return;
 	if(lk != &ProcessQueues.qlock) {
 		acquire_kspinlock(&ProcessQueues.qlock);
-		release_kspinlock(lk);
 	}
 	struct Env* proc = get_cpu_proc();
 	if (chan != NULL && proc != NULL) {
 	    enqueue(&chan->queue, proc);
 		proc->env_status = ENV_BLOCKED;
+		if(!lk != &ProcessQueues.qlock) {
+			release_kspinlock(lk);
+		}
 		sched();
 	}
 	if(lk != &ProcessQueues.qlock) {
