@@ -179,6 +179,9 @@ DECLARE_START_OF(ipc2_1);
 DECLARE_START_OF(ipc2_2);
 DECLARE_START_OF(ipc2_3);
 DECLARE_START_OF(ipc2_4);
+DECLARE_START_OF(ipc_prog);
+DECLARE_START_OF(ipc_prog_slaveA);
+DECLARE_START_OF(ipc_prog_slaveB);
 
 /******************/
 /*EXIT (env_free) */

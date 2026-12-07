@@ -19,6 +19,7 @@
 #include <kern/mem/kheap.h>
 #include "../cons/console.h"
 #include <kern/ipc/ipc.h>
+#include <kern/mem/shared_memory_manager.h>
 
 #include <kern/trap/fault_handler.h>
 
@@ -156,6 +157,8 @@ int __numOfSlaves = 0;
 struct ksemaphore __ksems[NENV][__maxNumOfKSems];
 extern char __isKernPanic__ ;
 bool __stopOtherProc__ = 0;
+#define __maxNumOfVals (200)
+int __sharedVals__[__maxNumOfVals] ;
 void sys_utilities(char* utilityName, int value)
 {
 	//Disable interrupts and pause clock
@@ -648,6 +651,8 @@ void sys_utilities(char* utilityName, int value)
 		{
 			cprintf_colored(TEXT_yellow, "NOW... will exit ALL ready envs...\n");
 			sched_exit_all_ready_envs();
+			struct Env *e ;
+			//LIST_FOREACH(e, )
 			cprintf_colored(TEXT_yellow, "ALL ready envs are exited\n");
 		}
 		popcli(); cpuclk_resume();
@@ -795,7 +800,6 @@ void sys_utilities(char* utilityName, int value)
 		}
 		return;
 	}
-
 	else if (strncmp(utilityName, "__GetMailbox@", strlen("__GetMailbox@")) == 0)
 	{
 		bool* correct = (bool*) value ;
@@ -808,6 +812,77 @@ void sys_utilities(char* utilityName, int value)
 		struct Mailbox *mb;
 		*correct = ipc_get_mailbox(handle, &mb, connectionType);
 	}
+	else if (strncmp(utilityName, "__UnmapRange@", strlen("__UnmapRange@")) == 0)
+	{
+		struct Env *e = get_cpu_proc();
+		int number_of_tokens;
+		char *tokens[MAX_ARGUMENTS];
+		strsplit(utilityName, "@", tokens, &number_of_tokens) ;
+		uint32 va = strtol(tokens[1], NULL, 10);
+		int size = strtol(tokens[2], NULL, 10);
+		//cprintf_colored(TEXT_light_blue, "Will delete starting from VA %x until VA %x\n", va, va + size);
+		uint32* ptr_table;
+		for (int i = ROUNDDOWN(va, PAGE_SIZE); i < va+size; i+=PAGE_SIZE)
+		{
+			int perm = pt_get_page_permissions(e->env_page_directory, i);
+			if (perm & PERM_MODIFIED)
+			{
+				pf_update_env_page(e, i, get_frame_info(e->env_page_directory, i, &ptr_table));
+			}
+			env_page_ws_invalidate(e, i);
+		}
+		tlbflush();
+	}
+	else if (strcmp(utilityName, "__GetShareListSize__") == 0)
+	{
+		uint32* shareListSize = (uint32*) value ;
+		*shareListSize = LIST_SIZE(&AllShares.shares_list) ;
+	}
+	else if (strncmp(utilityName, "__GetShareRefs@", strlen("__GetShareRefs@")) == 0)
+	{
+		struct Env *e = get_cpu_proc();
+		uint32* numOfRefs = (uint32*) value ;
+		int number_of_tokens;
+		char *tokens[MAX_ARGUMENTS];
+		strsplit(utilityName, "@", tokens, &number_of_tokens) ;
+		int size;
+		int shareID = get_share_info(e->env_id, tokens[1], &size);
+		//cprintf("cmd = %s, var = %s, shareID = %x\n",utilityName, tokens[1], shareID);
+		if (shareID != E_SHARED_MEM_NOT_EXISTS)
+		{
+			struct Share* shareObj = (struct Share*)(shareID | (0x80000000));
+			*numOfRefs = shareObj->references ;
+		}
+		else
+		{
+			*numOfRefs = 0;
+		}
+	}
+	else if (strncmp(utilityName, "__SetVal@", strlen("__SetVal@")) == 0)
+	{
+		int number_of_tokens;
+		char *tokens[MAX_ARGUMENTS];
+		strsplit(utilityName, "@", tokens, &number_of_tokens) ;
+		int shareIndex = strtol(tokens[1], NULL, 10);
+
+		__sharedVals__[shareIndex] = value;
+	}
+	else if (strncmp(utilityName, "__GetVal@", strlen("__GetVal@")) == 0)
+	{
+		int number_of_tokens;
+		char *tokens[MAX_ARGUMENTS];
+		strsplit(utilityName, "@", tokens, &number_of_tokens) ;
+		int shareIndex = strtol(tokens[1], NULL, 10);
+
+		int* sharedValue = (int*) value ;
+		*sharedValue = __sharedVals__[shareIndex] ;
+	}
+	else if (strcmp(utilityName, "__DeleteMyMailbox__") == 0)
+	{
+		int ret = ipc_delete_env_mailbox(get_cpu_proc());
+		 assert(ret == 0);
+	}
+
 	if ((int)value < 0)
 	{
 		if (strcmp(utilityName, "__ReplStrat__") == 0)

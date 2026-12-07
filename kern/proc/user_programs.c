@@ -150,6 +150,9 @@ struct UserProgramInfo userPrograms[] = {
 		{ "ipc2_sender2", "IPC#2: sender program to test broadcast without receive", PTR_START_OF(ipc2_sender2)},
 		{ "ipc2_receiver2", "IPC#2: receiver program to test broadcast without receive", PTR_START_OF(ipc2_receiver2)},
 		{ "ipc2_receiver3", "IPC#2: receiver program to fill its mailbox", PTR_START_OF(ipc2_receiver3)},
+		{ "ipc_prog", "IPC: program to test the usage of private & public mailboxes", PTR_START_OF(ipc_prog)},
+		{ "ipc_prog_slaveA", "IPC: slave program of ipc_prog", PTR_START_OF(ipc_prog_slaveA)},
+		{ "ipc_prog_slaveB", "IPC: slave program of ipc_prog", PTR_START_OF(ipc_prog_slaveB)},
 		/******************/
 		/*EXIT (env_free) */
 		/******************/
