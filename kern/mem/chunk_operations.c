@@ -206,18 +206,23 @@ void free_user_mem(struct Env* e, uint32 virtual_address, uint32 size)
 	for(int i = 0; i < number_of_pages; ++i){
 		uint32 cur_va = virtual_address + i * PAGE_SIZE;
 		uint32 *pg_table = NULL;
-		if(get_page_table(e->env_page_directory, cur_va, &pg_table) == TABLE_IN_MEMORY){
-			if((pt_get_page_permissions(e->env_page_directory, cur_va) & PERM_PRESENT) == 0){
-				pt_set_page_permissions(e->env_page_directory, cur_va, 0, PERM_UHPAGE);
-				pf_remove_env_page(e, cur_va);
-			}
-			else {
-				pt_set_page_permissions(e->env_page_directory, cur_va, 0, PERM_UHPAGE);
-				pf_remove_env_page(e, cur_va);
-                env_page_ws_invalidate(e, cur_va);
-			}
-//            pt_clear_page_table_entry(e->env_page_directory, cur_va);
+		if (get_page_table(e->env_page_directory, cur_va, &pg_table) == TABLE_IN_MEMORY) {
+		    env_page_ws_invalidate(e, cur_va);
+		    pf_remove_env_page(e, cur_va);
+		    pt_set_page_permissions(e->env_page_directory, cur_va, 0, PERM_UHPAGE);
 		}
+//		if(get_page_table(e->env_page_directory, cur_va, &pg_table) == TABLE_IN_MEMORY){
+//			if((pt_get_page_permissions(e->env_page_directory, cur_va) & PERM_PRESENT) == 0){
+//				pt_set_page_permissions(e->env_page_directory, cur_va, 0, PERM_UHPAGE);
+//				pf_remove_env_page(e, cur_va);
+//			}
+//			else {
+//				pt_set_page_permissions(e->env_page_directory, cur_va, 0, PERM_UHPAGE);
+//				pf_remove_env_page(e, cur_va);
+//                env_page_ws_invalidate(e, cur_va);
+//			}
+//            pt_clear_page_table_entry(e->env_page_directory, cur_va);
+//		}
 	}
 }
 
