@@ -402,6 +402,8 @@ struct Env* fos_scheduler_MLFQ()
 		uint8 temp = 255;
 		if(quantums[nxt_env->priority])temp = quantums[nxt_env->priority];
 		cpuclk_set_counter(temp);
+	}else {
+	    cpuclk_set_counter(quantums[0] ? quantums[0] : 255);
 	}
 	return nxt_env;
 
@@ -446,34 +448,48 @@ void clock_interrupt_handler(struct Trapframe* tf)
 
 	    acquire_kspinlock(&ProcessQueues.qlock);
 	    uint64 time = read_tsc();
-	    for(int lvl = num_of_ready_queues - 1;lvl > 0;lvl--){
-	    	// to try we can take list first to get first one not starv yet break
-	    	// cause itis sorted on time
-/*
-            struct Env *it = dequeue(&ProcessQueues.env_ready_queues[lvl]);
-            while(it != NULL){
-            	uint64 spent = time - it->lsttime;
-            	if(spent < ProcessQueues.starv_thershold){
-            		LIST_INSERT_TAIL(&ProcessQueues.env_ready_queues[lvl], it);
-            		break;
-            	}
-            	it->priority = lvl - 1,it->lsttime = time;
-              enqueue(&ProcessQueues.env_ready_queues[lvl - 1],it);
-              it = dequeue(&ProcessQueues.env_ready_queues[lvl]);
-            }
-*/
-
-	    	struct Env *it = LIST_FIRST(&ProcessQueues.env_ready_queues[lvl]);
-	    	while(it != NULL){
-	    		struct Env *nxt = LIST_NEXT(it);
-	    		uint64 spent = time - it->lsttime;
-	    		if(spent >= ProcessQueues.starv_thershold){
-	    			LIST_REMOVE(&ProcessQueues.env_ready_queues[lvl],it);
-	    			it->priority = lvl - 1,it->lsttime = time;
-	    			enqueue(&ProcessQueues.env_ready_queues[lvl - 1],it);
-	    		}
-	    		it = nxt;
- 	    }
+//	    for(int lvl = num_of_ready_queues - 1;lvl > 0;lvl--){
+//	    	// to try we can take list first to get first one not starv yet break
+//	    	// cause itis sorted on time
+///*
+//            struct Env *it = dequeue(&ProcessQueues.env_ready_queues[lvl]);
+//            while(it != NULL){
+//            	uint64 spent = time - it->lsttime;
+//            	if(spent < ProcessQueues.starv_thershold){
+//            		LIST_INSERT_TAIL(&ProcessQueues.env_ready_queues[lvl], it);
+//            		break;
+//            	}
+//            	it->priority = lvl - 1,it->lsttime = time;
+//              enqueue(&ProcessQueues.env_ready_queues[lvl - 1],it);
+//              it = dequeue(&ProcessQueues.env_ready_queues[lvl]);
+//            }
+//*/
+//
+//	    	struct Env *it = LIST_FIRST(&ProcessQueues.env_ready_queues[lvl]);
+//	    	while(it != NULL){
+//	    		struct Env *nxt = LIST_NEXT(it);
+//	    		uint64 spent = time - it->lsttime;
+//	    		if(spent >= ProcessQueues.starv_thershold){
+//	    			LIST_REMOVE(&ProcessQueues.env_ready_queues[lvl],it);
+//	    			it->priority = lvl - 1,it->lsttime = time;
+//	    			enqueue(&ProcessQueues.env_ready_queues[lvl - 1],it);
+//	    		}
+//	    		it = nxt;
+// 	    }
+//	    }
+	    // needs more review
+	    for (int lvl = 1; lvl < num_of_ready_queues; lvl++) {
+	        struct Env *it = LIST_LAST(&ProcessQueues.env_ready_queues[lvl]);
+	        while (it != NULL) {
+	            struct Env *prv = LIST_PREV(it);
+	            if (time >= it->lsttime && (time - it->lsttime) >= ProcessQueues.starv_thershold) {
+	                LIST_REMOVE(&ProcessQueues.env_ready_queues[lvl], it);
+	                it->priority = lvl - 1;
+	                it->lsttime = time;
+	                enqueue(&ProcessQueues.env_ready_queues[lvl - 1], it);
+	            }
+	            it = prv;
+	        }
 	    }
 
 
