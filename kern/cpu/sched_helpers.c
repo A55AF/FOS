@@ -149,6 +149,7 @@ void sched_insert_ready(struct Env* env)
 		{
 			env->donebefore = 0;
 			env->lsttime = read_tsc();
+			env->priority = 0;
 		}
 		//cprintf("\nInserting %d into ready queue 0\n", env->env_id);
 		env->env_status = ENV_READY ;
