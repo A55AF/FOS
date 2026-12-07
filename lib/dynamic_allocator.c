@@ -96,6 +96,7 @@ void *alloc_block(uint32 requiredSize)
         	   break;
            }
     	}
+    	struct BlockMetaData * cur = NULL;
     	if(avaliable == -1){
     		// get a new page and do your thing
     		// create a buddy space to get a new page
@@ -105,17 +106,18 @@ void *alloc_block(uint32 requiredSize)
             struct BlockMetaData* temp  = (struct BlockMetaData*)newva;
             temp->level = BUDDY_UPPER_LEVEL;
             temp->is_free=1;
-    		LIST_INSERT_TAIL(&freeBlockLists[BUDDY_UPPER_LEVEL],temp);
-
+//    		LIST_INSERT_TAIL(&freeBlockLists[BUDDY_UPPER_LEVEL],temp);
+            cur = temp;
     		newva = newva + BLOCK_SIZE(BUDDY_UPPER_LEVEL);
     		temp = (struct BlockMetaData*)newva;
     		temp->level = BUDDY_UPPER_LEVEL;
     		temp->is_free=1;
     		LIST_INSERT_TAIL(&freeBlockLists[BUDDY_UPPER_LEVEL],temp);
+    	}else {
+            cur  = LIST_FIRST(&freeBlockLists[avaliable]);
+            LIST_REMOVE(&freeBlockLists[avaliable],cur);
     	}
     	// split the page until we match the size
-        struct BlockMetaData* cur  = LIST_FIRST(&freeBlockLists[avaliable]);
-        LIST_REMOVE(&freeBlockLists[avaliable],cur);
     	while(avaliable > lvl){
     		avaliable--;
     		cur->level = avaliable;
@@ -183,5 +185,75 @@ void *realloc_block(void* va, uint32 newSize)
 	//TODO: [PROJECT'26.BONUS#1] KERNEL REALLOC - realloc_block
 	//Your code is here
 	//Comment the following line
-	panic("realloc_block() Not implemented yet");
+//	panic("realloc_block() Not implemented yet");
+
+
+	if(va == NULL) return alloc_block(newSize);
+	if(newSize == 0){
+		free_block(va);
+		return NULL;
+	}
+	if(newSize > DYN_ALLOC_MAX_BLOCK_SIZE) return NULL;
+	uint32 nsz = newSize + META_DATA_SIZE;
+	if(nsz > DYN_ALLOC_MAX_BLOCK_SIZE) return NULL;
+
+	int32 new_lvl = neraestpoweroftwo(nsz);
+	if(new_lvl == -1) return NULL;
+
+	uint32 block_address = (uint32)va - META_DATA_SIZE;
+	struct BlockMetaData* block_metadata = (struct BlockMetaData*)(block_address);
+	if(block_metadata->is_free == 1) return NULL;
+
+	uint8 old_lvl = block_metadata->level;
+	if(new_lvl == old_lvl) return va;
+
+	if(new_lvl < old_lvl){
+		while(block_metadata->level > new_lvl){
+			block_metadata->level--;
+			struct BlockMetaData* right = (struct BlockMetaData*)(block_address + BLOCK_SIZE(block_metadata->level));
+			right->level = block_metadata->level;
+			right->is_free = 1;
+			LIST_INSERT_TAIL(&freeBlockLists[right->level], right);
+		}
+		return va;
+	}
+
+	uint32 old_size = BLOCK_SIZE(old_lvl) - META_DATA_SIZE;
+	uint32 temp_addr = block_address;
+	uint8 temp_lvl = old_lvl;
+	while(temp_lvl < new_lvl){
+		uint32 buddy_address = temp_addr ^ BLOCK_SIZE(temp_lvl);
+		struct BlockMetaData* buddy_metadata = (struct BlockMetaData*)buddy_address;
+		if(buddy_metadata->is_free == 1 && buddy_metadata->level == temp_lvl){
+			temp_addr = MIN(temp_addr, buddy_address);
+			temp_lvl++;
+		} else {
+			break;
+		}
+	}
+
+	if(temp_lvl == new_lvl){
+		temp_addr = block_address;
+		while(old_lvl < new_lvl){
+			uint32 buddy_address = temp_addr ^ BLOCK_SIZE(old_lvl);
+			struct BlockMetaData* buddy_metadata = (struct BlockMetaData*)buddy_address;
+			LIST_REMOVE(&freeBlockLists[old_lvl], buddy_metadata);
+			temp_addr = MIN(temp_addr, buddy_address);
+			old_lvl++;
+		}
+		void* newva = (void*)(temp_addr + META_DATA_SIZE);
+		if(newva != va){
+			memmove(newva, va, old_size);
+		}
+		block_metadata = (struct BlockMetaData*)temp_addr;
+		block_metadata->level = new_lvl;
+		block_metadata->is_free = 0;
+		return newva;
+	}
+
+	void* newva = alloc_block(newSize);
+	if(newva == NULL) return NULL;
+	memcpy(newva, va, old_size);
+	free_block(va);
+	return newva;
 }

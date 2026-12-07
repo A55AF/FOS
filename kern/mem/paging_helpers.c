@@ -165,7 +165,7 @@ inline int alloc_page(uint32* directory, uint32 va, uint32 perms, bool set_to_ze
 		if (set_to_zero) {
 			memset((void*)va, 0, PAGE_SIZE);
 		}
-		// we added this
+
 		ptr_fi->virtualAddress = ROUNDDOWN(va, PAGE_SIZE);
 		return 0;
 	}

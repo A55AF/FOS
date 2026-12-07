@@ -64,12 +64,13 @@ void copy_message(struct Message * src, struct Message * dest){
 	dest->receiverID = src->receiverID;
 	dest->senderID = src->senderID;
 	dest->length = 0;
-	memset(dest->data, 0, sizeof(dest->data));
 	if(dest->type == MSG_DATA){
 		dest->length = src->length;
 		for(int i=0; i<dest->length; i++){
 			dest->data[i] = src->data[i];
 		}
+	}else {
+		memset(dest->data, 0, sizeof(dest->data));
 	}
 }
 
@@ -343,7 +344,8 @@ int sys_ipc_send(uint32 destMailboxHandle, struct Message *msg)
 
 	LIST_INSERT_TAIL(&(dest_mb->messages), nmsg);
 	dest_mb->msgsCnt++;
-	wakeup_one (&(dest_mb->blockedReceivers));
+	if(!LIST_EMPTY(&(dest_mb->blockedReceivers.queue)))
+		wakeup_one (&(dest_mb->blockedReceivers));
 
 	release_kspinlock(&(dest_mb->lk));
 
@@ -395,9 +397,7 @@ int sys_ipc_receive(uint32 srcMailboxHandle, struct Message *msg)
 	kernel_msg = LIST_FIRST(&(src_mb->messages));
 	LIST_REMOVE(&(src_mb->messages), kernel_msg);
 	src_mb->msgsCnt--;
-	if (src_mb->msgsCnt == 0)
-		wakeup_all(&(src_mb->blockedSenders));
-	else
+	if (!LIST_EMPTY(&(src_mb->blockedSenders.queue)))
 		wakeup_one(&(src_mb->blockedSenders));
 
 	release_kspinlock(&(src_mb->lk));
