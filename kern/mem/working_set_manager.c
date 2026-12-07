@@ -152,6 +152,100 @@ void env_page_ws_print(struct Env *e)
 		}
 	}
 }
+
+int env_evict_ws_element(struct Env* e, struct WS_List *ws_list, struct WorkingSetElement *victim, bool allow_disk) {
+	uint32 victimVA = ROUNDDOWN(victim->virtual_address, PAGE_SIZE);
+	uint32* ptr_table = NULL;
+	struct FrameInfo* frame_info = get_frame_info(e->env_page_directory, victimVA, &ptr_table);
+	int permissions = pt_get_page_permissions(e->env_page_directory, victimVA);
+
+	bool is_modified = 0;
+	if(frame_info != NULL && permissions != -1 && (permissions & PERM_MODIFIED)) {
+		is_modified = 1;
+	}
+
+	if(is_modified && !allow_disk) {
+		if(e->disk_env_pgdir == NULL || !(e->disk_env_pgdir[PDX(victimVA)])) {
+			return -1;
+		}
+	}
+
+	bool be_free = 0;
+	if(frame_info != NULL && frame_info->references == 1) {
+		be_free = 1;
+	}
+
+	if(is_modified) {
+		uint32 old_cr3 = rcr3();
+		if(old_cr3 != e->env_cr3) {
+			lcr3(e->env_cr3);
+		}
+
+		pf_update_env_page(e, victimVA, frame_info);
+
+		if(old_cr3 != e->env_cr3) {
+			lcr3(old_cr3);
+		}
+	}
+
+	unmap_frame(e->env_page_directory, victimVA);
+
+	LIST_REMOVE(ws_list, victim);
+	kfree(victim);
+
+	return (int)be_free;
+}
+
+int env_free_frame_fifo(struct Env *e, bool allow_disk) {
+	int freed_frames = 0;
+	while(!LIST_EMPTY(&(e->page_WS_active_list))) {
+		struct WorkingSetElement* victim = e->page_last_WS_element;
+		if(victim == NULL) {
+			victim = LIST_FIRST(&(e->page_WS_active_list));
+		}
+
+		struct WorkingSetElement* next = NULL;
+		if(e->page_last_WS_element != NULL) {
+			if(LIST_NEXT(victim) != NULL) {
+				next = LIST_NEXT(victim);
+			} else if(LIST_FIRST(&(e->page_WS_active_list)) != victim) {
+				next = LIST_FIRST(&(e->page_WS_active_list));
+			}
+		}
+
+		int cur_free = env_evict_ws_element(e, &(e->page_WS_active_list), victim, allow_disk);
+		freed_frames = cur_free;
+		if(freed_frames == -1) {
+			freed_frames = 0;
+			break;
+		}
+
+		e->page_last_WS_element = next;
+		if(freed_frames == 1) {
+			break;
+		}
+	}
+	return freed_frames;
+}
+
+int env_free_frame_lru(struct Env *e, bool allow_disk) {
+	while(!LIST_EMPTY(&(e->page_WS_second_list))) {
+		struct WorkingSetElement* victim = LIST_LAST(&(e->page_WS_second_list));
+		int cur_free = env_evict_ws_element(e, &(e->page_WS_second_list), victim, allow_disk);
+		if(cur_free == -1) return 0;
+		if(cur_free == 1) return 1;
+	}
+
+	while(!LIST_EMPTY(&(e->page_WS_active_list))) {
+		struct WorkingSetElement* victim = LIST_LAST(&(e->page_WS_active_list));
+		int cur_free = env_evict_ws_element(e, &(e->page_WS_active_list), victim, allow_disk);
+		if(cur_free == -1) return 0;
+		e->page_last_WS_element = LIST_LAST(&(e->page_WS_active_list));
+		if(cur_free == 1) return 1;
+	}
+
+	return 0;
+}
 /************************************************************************************/
 
 #else

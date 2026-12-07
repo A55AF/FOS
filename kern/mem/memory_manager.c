@@ -25,6 +25,7 @@ FUNCTIONS:	to_physical_address, get_frame_info, tlb_invalidate
 #include <kern/cpu/sched.h>
 #include <kern/disk/pagefile_manager.h>
 #include "kheap.h"
+#include <kern/trap/fault_handler.h>
 
 
 
@@ -149,6 +150,73 @@ void initialize_frame_info(struct FrameInfo *ptr_frame_info)
 //
 // Hint: use LIST_FIRST, LIST_REMOVE, and initialize_frame_info
 // Hint: references should not be incremented
+int free_ram() {
+	if(envs == NULL) {
+		return 0;
+	}
+
+	int freed_frames = 0;
+	bool handled[NENV];
+	memset(handled, 0, sizeof(handled));
+
+	for(int i = 0; i < NENV; i++) {
+		if(handled[i]) continue;
+
+		if(envs[i].env_status == ENV_FREE || envs[i].env_status == ENV_KILLED) {
+			handled[i] = 1;
+			continue;
+		}
+
+		if(envs[i].env_page_directory == NULL) {
+			handled[i] = 1;
+			continue;
+		}
+
+		int cur_free = 0;
+		if(isPageReplacmentAlgorithmLRU(PG_REP_LRU_LISTS_APPROX)) {
+			cur_free = env_free_frame_lru(&envs[i], 0);
+		} else if(isPageReplacmentAlgorithmFIFO()) {
+			cur_free = env_free_frame_fifo(&envs[i], 0);
+		}
+
+		if(cur_free){
+			freed_frames += cur_free;
+			handled[i] = 1;
+			envs[i].freeingScarceMemCounter++;
+		}
+	}
+
+
+	for(int i = 0; freed_frames && i < NENV; i++) {
+		if(handled[i]) continue;
+
+		if(envs[i].env_status == ENV_KILLED || envs[i].env_status == ENV_FREE) {
+			handled[i] = 1;
+			continue;
+		}
+
+		if(envs[i].env_page_directory == NULL) {
+			handled[i] = 1;
+			continue;
+		}
+
+		int cur_free = 0;
+		if(isPageReplacmentAlgorithmLRU(PG_REP_LRU_LISTS_APPROX)) {
+			cur_free = env_free_frame_lru(&envs[i], 1);
+		} else if(isPageReplacmentAlgorithmFIFO()) {
+			cur_free = env_free_frame_fifo(&envs[i], 1);
+		}
+
+		if(cur_free) {
+			freed_frames += cur_free;
+			handled[i] = 1;
+			envs[i].freeingScarceMemCounter++;
+		}
+	}
+
+	return freed_frames;
+}
+
 int allocate_frame(struct FrameInfo **ptr_frame_info)
 {
 	bool lock_already_held = holding_kspinlock(&MemFrameLists.mfllock);
@@ -159,12 +227,27 @@ int allocate_frame(struct FrameInfo **ptr_frame_info)
 	{
 		*ptr_frame_info = LIST_FIRST(&MemFrameLists.free_frame_list);
 		int c = 0;
-		if (*ptr_frame_info == NULL)
+		while (*ptr_frame_info == NULL)
 		{
 			//TODO: [PROJECT'26.BONUS#2] FREE RAM WHEN FULL - krealloc
 			//Your code is here
+			if(!lock_already_held) {
+				release_kspinlock(&(MemFrameLists.mfllock));
+			}
+			int free = free_ram();
+			if(!lock_already_held) {
+				acquire_kspinlock(&(MemFrameLists.mfllock));
+			}
+
+			*ptr_frame_info = LIST_FIRST(&(MemFrameLists.free_frame_list));
+			if(*ptr_frame_info == NULL && !free) {
+				if(!lock_already_held) {
+					release_kspinlock(&(MemFrameLists.mfllock));
+				}
+				panic("ERROR: Kernel run out of memory... allocate_frame cannot find a free frame.\n");
+			}
 			//Comment the following line
-			panic("ERROR: Kernel run out of memory... allocate_frame cannot find a free frame.\n");
+//			panic("ERROR: Kernel run out of memory... allocate_frame cannot find a free frame.\n");
 		}
 
 		LIST_REMOVE(&MemFrameLists.free_frame_list,*ptr_frame_info);

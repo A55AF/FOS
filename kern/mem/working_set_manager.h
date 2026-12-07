@@ -17,6 +17,10 @@ inline void env_page_ws_invalidate(struct Env* e, uint32 virtual_address);
 #if USE_KHEAP
 /*2024*/
 inline struct WorkingSetElement* env_page_ws_list_create_element(struct Env* e, uint32 virtual_address);
+
+int env_evict_ws_element(struct Env *e, struct WS_List *ws_list, struct WorkingSetElement *victim, bool allow_disk);
+int env_free_frame_fifo(struct Env *e, bool allow_disk);
+int env_free_frame_lru(struct Env *e, bool allow_disk);
 #else
 inline uint32 env_page_ws_get_size(struct Env *e);
 inline void env_page_ws_set_entry(struct Env* e, uint32 entry_index, uint32 virtual_address);
@@ -42,5 +46,4 @@ void env_table_ws_print(struct Env *curenv);
 void cut_paste_WS(struct WorkingSetElement* newWS, int newSize, struct Env* e);
 void double_WS_Size(struct Env* e, int isOneTimeOnly);
 void half_WS_Size(struct Env* e, int isImmidiate);
-
 #endif /* KERN_MEM_WORKING_SET_MANAGER_H_ */
