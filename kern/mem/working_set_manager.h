@@ -15,6 +15,7 @@ void env_page_ws_print(struct Env *curenv);
 inline void env_page_ws_invalidate(struct Env* e, uint32 virtual_address);
 
 #if USE_KHEAP
+void env_page_ws_set_address(struct Env *e, struct WorkingSetElement *wse, uint32 va);
 /*2024*/
 inline struct WorkingSetElement* env_page_ws_list_create_element(struct Env* e, uint32 virtual_address);
 

@@ -17,6 +17,17 @@
 //TODO: [PROJECT'26.GM#3] FAULT HANDLER I - [0] GIVEN FUNCTIONS
 //TODO: [PROJECT'26.IM#1] FAULT HANDLER II - [0] GIVEN FUNCTIONS
 #if USE_KHEAP
+void env_page_ws_set_address(struct Env *e, struct WorkingSetElement *wse, uint32 va)
+{
+	wse->virtual_address = ROUNDDOWN(va, PAGE_SIZE);
+	if (va >= USER_HEAP_START && va < USER_HEAP_MAX) {
+		uint32 *table;
+		struct FrameInfo *frame = get_frame_info(e->env_page_directory, va, &table);
+		assert(frame != NULL);
+		frame->heap_ws_element = wse;
+	}
+}
+
 //If failed to create a new one, kernel should panic()!
 inline struct WorkingSetElement* env_page_ws_list_create_element(struct Env* e, uint32 virtual_address)
 {
@@ -28,76 +39,47 @@ inline struct WorkingSetElement* env_page_ws_list_create_element(struct Env* e, 
 	{
 		panic("can't create a new WS element");
 	}
-	wse->virtual_address = ROUNDDOWN(virtual_address,PAGE_SIZE);
+	env_page_ws_set_address(e, wse, virtual_address);
 	wse->sweeps_counter = 0;
 	wse->time_stamp = 0x00000000;
 	return wse;
 }
 inline void env_page_ws_invalidate(struct Env* e, uint32 virtual_address)
 {
-	if (isPageReplacmentAlgorithmLRU(PG_REP_LRU_LISTS_APPROX))
-	{
-		bool found = 0;
-		struct WorkingSetElement *ptr_WS_element = NULL;
-		LIST_FOREACH(ptr_WS_element, &(e->page_WS_active_list), WorkingSetElement)
-		{
-			if(ROUNDDOWN(ptr_WS_element->virtual_address,PAGE_SIZE) == ROUNDDOWN(virtual_address,PAGE_SIZE))
-			{
-				struct WorkingSetElement* ptr_tmp_WS_element = LIST_FIRST(&(e->page_WS_second_list));
-				unmap_frame(e->env_page_directory, ptr_WS_element->virtual_address);
+	uint32 va = ROUNDDOWN(virtual_address, PAGE_SIZE);
+	bool lru = isPageReplacmentAlgorithmLRU(PG_REP_LRU_LISTS_APPROX);
+	uint32 *table;
+	struct FrameInfo *frame = get_frame_info(e->env_page_directory, va, &table);
+	struct WorkingSetElement *wse;
+	struct WS_List *list = &e->page_WS_active_list;
 
-				LIST_REMOVE(&(e->page_WS_active_list), ptr_WS_element);
-
-				kfree(ptr_WS_element);
-
-				if(ptr_tmp_WS_element != NULL)
-				{
-					LIST_REMOVE(&(e->page_WS_second_list), ptr_tmp_WS_element);
-					LIST_INSERT_TAIL(&(e->page_WS_active_list), ptr_tmp_WS_element);
-					pt_set_page_permissions(e->env_page_directory, ptr_tmp_WS_element->virtual_address, PERM_PRESENT, 0);
-				}
-				found = 1;
+	if (frame && lru && !(table[PTX(va)] & PERM_PRESENT))
+		list = &e->page_WS_second_list;
+	if (va >= USER_HEAP_START && va < USER_HEAP_MAX) {
+		wse = frame ? frame->heap_ws_element : NULL;
+		if (wse == NULL)
+			return;
+		frame->heap_ws_element = NULL;
+	} else {
+		LIST_FOREACH(wse, list, WorkingSetElement) {
+			if (wse->virtual_address == va)
 				break;
-			}
 		}
-
-		if (!found)
-		{
-			ptr_WS_element = NULL;
-			LIST_FOREACH(ptr_WS_element, &(e->page_WS_second_list),WorkingSetElement)
-			{
-				if(ROUNDDOWN(ptr_WS_element->virtual_address,PAGE_SIZE) == ROUNDDOWN(virtual_address,PAGE_SIZE))
-				{
-					unmap_frame(e->env_page_directory, ptr_WS_element->virtual_address);
-					LIST_REMOVE(&(e->page_WS_second_list), ptr_WS_element);
-
-					kfree(ptr_WS_element);
-
-					break;
-				}
-			}
-		}
+		if (wse == NULL)
+			return;
 	}
-	else
-	{
-		struct WorkingSetElement *wse;
-		LIST_FOREACH(wse, &(e->page_WS_active_list),WorkingSetElement)
-		{
-			if(ROUNDDOWN(wse->virtual_address,PAGE_SIZE) == ROUNDDOWN(virtual_address,PAGE_SIZE))
-			{
-				unmap_frame(e->env_page_directory, wse->virtual_address);
 
-				if (e->page_last_WS_element == wse)
-				{
-					e->page_last_WS_element = LIST_NEXT(wse);
-				}
-				LIST_REMOVE(&(e->page_WS_active_list), wse);
+	if (!lru && e->page_last_WS_element == wse)
+		e->page_last_WS_element = LIST_NEXT(wse);
+	LIST_REMOVE(list, wse);
+	unmap_frame(e->env_page_directory, va);
+	kfree(wse);
 
-				kfree(wse);
-
-				break;
-			}
-		}
+	if (lru && list == &e->page_WS_active_list && !LIST_EMPTY(&e->page_WS_second_list)) {
+		struct WorkingSetElement *promoted = LIST_FIRST(&e->page_WS_second_list);
+		LIST_REMOVE(&e->page_WS_second_list, promoted);
+		LIST_INSERT_TAIL(&e->page_WS_active_list, promoted);
+		pt_set_page_permissions(e->env_page_directory, promoted->virtual_address, PERM_PRESENT, 0);
 	}
 }
 void env_page_ws_print(struct Env *e)

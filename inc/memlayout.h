@@ -228,6 +228,7 @@ struct FrameInfo {
 	unsigned char isBuffered;
 
 	uint32 virtualAddress;
+	struct WorkingSetElement *heap_ws_element; /* Resident private user-heap page */
 
 };
 

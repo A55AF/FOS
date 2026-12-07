@@ -442,7 +442,7 @@ void page_fault_handler(struct Env * faulted_env, uint32 fault_va)
             		env_exit();
         		}
     		}
-    		victimWSElement->virtual_address = ROUNDDOWN(fault_va, PAGE_SIZE);
+			env_page_ws_set_address(faulted_env, victimWSElement, fault_va);
     		struct WorkingSetElement* next = LIST_NEXT(victimWSElement);
     		if (next == NULL)
         		next = LIST_FIRST(&(faulted_env->page_WS_active_list));
