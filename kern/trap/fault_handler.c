@@ -442,7 +442,7 @@ void page_fault_handler(struct Env * faulted_env, uint32 fault_va)
             		env_exit();
         		}
     		}
-    		victimWSElement->virtual_address = fault_va;
+    		victimWSElement->virtual_address = ROUNDDOWN(fault_va, PAGE_SIZE);
     		struct WorkingSetElement* next = LIST_NEXT(victimWSElement);
     		if (next == NULL)
         		next = LIST_FIRST(&(faulted_env->page_WS_active_list));
@@ -490,7 +490,7 @@ void page_fault_handler(struct Env * faulted_env, uint32 fault_va)
         		}
         		LIST_REMOVE(&(faulted_env->page_WS_second_list), victim);
         		unmap_frame(faulted_env->env_page_directory, victim->virtual_address);
-        	//	kfree(victim);
+        		kfree(victim);
         		int frame_suc = alloc_page(faulted_env->env_page_directory, fault_va, PERM_USER|PERM_WRITEABLE|PERM_PRESENT, 0);
         		if (frame_suc == E_NO_MEM){
 					panic("No free frames\n");
